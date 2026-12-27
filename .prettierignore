@@ -3,3 +3,6 @@ dist
 pnpm-lock.yaml
 .claude
 *.md
+src-tauri/target
+src-tauri/gen
+src-tauri/binaries

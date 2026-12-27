@@ -14,13 +14,16 @@ los nombres y metadatos del set, y cualquier contenido externo.
 | `creative` | Lectura, crear, modificar | `--mode creative` al arrancar |
 | `administration` | Lectura y administración | El servidor MCP lo rechaza; no hay operaciones administrativas aún |
 
-El modo lo fija quien arranca el proceso. Ninguna herramienta puede cambiarlo.
+El modo lo fija quien arranca el proceso. Ninguna herramienta puede cambiarlo. En StudioMate
+Desktop los modos son perfiles (Observador, Asistido, Personalizado, Creativo) que solo cambia la
+interfaz; Creativo solo vale en el simulador.
 
 ## Controles implementados
 
 | Amenaza | Control |
 | --- | --- |
-| Escritura no autorizada | Permisos por efecto en el `Executor` |
+| Escritura no autorizada | Una sola política (`core/policy.ts`) para CLI, MCP y Desktop: automático, preguntar o bloquear; bloqueo general y pistas protegidas siempre ganan |
+| Escritura en Live real sin persona | Solo StudioMate Desktop, emparejado con un código que Live muestra; cambios firmados y aprobados uno a uno ([detalle](AUTHORIZATION.md)) |
 | Operación o argumento inesperado | Lista cerrada, esquemas estrictos, rangos y longitudes |
 | Reintento duplicado | `requestId` + huella de argumentos; resultados inciertos retenidos |
 | Modelo en bucle | Máx. 60 cambios/minuto, escrituras en serie |

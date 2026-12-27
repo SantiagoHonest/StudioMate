@@ -19,11 +19,19 @@ import { tokenPath } from './paths.js';
 
 export const SCRIPT_NAME = 'StudioMateProbe';
 const MANIFEST = '.studiomate-manifest.json';
-const SOURCE = fileURLToPath(new URL(`../remote-script/${SCRIPT_NAME}/`, import.meta.url));
+const WRITER = 'writer.py';
+
+/** Resolved lazily: a bundled app passes its own resource folder instead. */
+const defaultSource = (): string =>
+  fileURLToPath(new URL(`../remote-script/${SCRIPT_NAME}/`, import.meta.url));
 
 export interface InstallTarget {
   userLibrary: string;
   stateDir: string;
+  /** Include writer.py. Default: keep what is installed, or read-only for a new install. */
+  withWrites?: boolean | undefined;
+  /** Folder holding the script files; defaults to the copy in this package. */
+  scriptSource?: string | undefined;
 }
 
 export type InstallState = 'absent' | 'installed' | 'outdated' | 'modified' | 'foreign';
@@ -56,8 +64,8 @@ export const destinationOf = ({ userLibrary }: InstallTarget): string =>
 
 export async function planInstall(target: InstallTarget): Promise<InstallPlan> {
   const destination = destinationOf(target);
-  const files = await sourceFiles();
   const state = await inspectInstall(target);
+  const files = await sourceFiles(target, await wantsWrites(target));
   const actions: string[] = [];
 
   if (state === 'foreign') {
@@ -83,8 +91,9 @@ export async function inspectInstall(target: InstallTarget): Promise<InstallStat
   for (const [file, hash] of Object.entries(manifest)) {
     if ((await hashFile(join(destination, file)).catch(() => null)) !== hash) return 'modified';
   }
-  const source = await hashAll(SOURCE, await sourceFiles());
-  return JSON.stringify(source) === JSON.stringify(manifest) ? 'installed' : 'outdated';
+  const source = sourceOf(target);
+  const expected = await hashAll(source, await sourceFiles(target, await wantsWrites(target)));
+  return JSON.stringify(expected) === JSON.stringify(manifest) ? 'installed' : 'outdated';
 }
 
 export async function install(target: InstallTarget): Promise<InstallPlan> {
@@ -98,8 +107,10 @@ export async function install(target: InstallTarget): Promise<InstallPlan> {
   if (plan.state !== 'absent') await backUp(target);
 
   await mkdir(plan.destination, { recursive: true });
-  for (const file of plan.files) await cp(join(SOURCE, file), join(plan.destination, file));
-  const manifest = await hashAll(SOURCE, plan.files);
+  for (const file of plan.files) {
+    await cp(join(sourceOf(target), file), join(plan.destination, file));
+  }
+  const manifest = await hashAll(sourceOf(target), plan.files);
   await writeFile(join(plan.destination, MANIFEST), JSON.stringify(manifest, null, 2));
 
   if ((await inspectInstall(target)) !== 'installed') {
@@ -121,22 +132,58 @@ export async function uninstall(target: InstallTarget): Promise<string | null> {
 /** Deletes everything StudioMate keeps privately, including backups. Irreversible. */
 export async function purgeState({ stateDir }: InstallTarget): Promise<void> {
   // Only known entries: never a blind recursive delete of a configurable directory.
-  const entries = ['token', 'probe-status.json', 'run', 'backups', 'proposals', 'journal.jsonl'];
+  const entries = [
+    'token',
+    'probe-status.json',
+    'run',
+    'backups',
+    'proposals',
+    'journal.jsonl',
+    'history.jsonl',
+    'desktop-policy.json',
+  ];
   for (const entry of entries) await rm(join(stateDir, entry), { recursive: true, force: true });
   await rmdir(stateDir).catch(() => undefined); // kept if it holds anything else
 }
 
-export async function restoreLatestBackup(target: InstallTarget): Promise<string> {
+export interface Backup {
+  name: string;
+  /** Script version found in the copy, if readable. */
+  version: string | null;
+  withWrites: boolean;
+}
+
+/** Copies kept by install and uninstall, oldest first. */
+export async function listBackups({ stateDir }: InstallTarget): Promise<Backup[]> {
+  const directory = join(stateDir, 'backups');
+  const names = (await readdir(directory).catch(() => [] as string[])).sort();
+  return Promise.all(
+    names.map(async (name) => {
+      const files = await readdir(join(directory, name)).catch(() => [] as string[]);
+      const init = await readFile(join(directory, name, '__init__.py'), 'utf8').catch(() => '');
+      const version = /SCRIPT_VERSION = "([^"]+)"/.exec(init)?.[1] ?? null;
+      return { name, version, withWrites: files.includes(WRITER) };
+    }),
+  );
+}
+
+/**
+ * Puts a backup back in Live's folder: the one named, or else the most recent. After an
+ * uninstall, the most recent copy is the script just removed.
+ */
+export async function restoreLatestBackup(target: InstallTarget, name?: string): Promise<string> {
   if ((await inspectInstall(target)) !== 'absent') {
     throw new StudioMateError('CONFLICT', 'Uninstall the current script before restoring');
   }
-  const backups = join(target.stateDir, 'backups');
-  const latest = (await readdir(backups).catch(() => [] as string[])).sort().at(-1);
-  if (!latest) throw new StudioMateError('NOT_FOUND', 'There is no backup to restore');
+  const backups = (await listBackups(target)).map((backup) => backup.name);
+  const chosen = name ?? backups.at(-1);
+  if (!chosen || !backups.includes(chosen)) {
+    throw new StudioMateError('NOT_FOUND', 'There is no such backup to restore');
+  }
 
   await mkdir(dirname(destinationOf(target)), { recursive: true });
-  await cp(join(backups, latest), destinationOf(target), { recursive: true });
-  return latest;
+  await cp(join(target.stateDir, 'backups', chosen), destinationOf(target), { recursive: true });
+  return chosen;
 }
 
 async function backUp(target: InstallTarget): Promise<string> {
@@ -164,8 +211,22 @@ async function ensureToken(directory: string): Promise<void> {
   await chmod(tokenPath(directory), 0o600);
 }
 
-async function sourceFiles(): Promise<string[]> {
-  return (await readdir(SOURCE)).filter((file) => file.endsWith('.py')).sort();
+/** Whether the installed copy can write: its manifest lists writer.py. */
+export async function installedWithWrites(target: InstallTarget): Promise<boolean | null> {
+  const manifest = await readManifest(destinationOf(target));
+  return manifest ? WRITER in manifest : null;
+}
+
+async function wantsWrites(target: InstallTarget): Promise<boolean> {
+  return target.withWrites ?? (await installedWithWrites(target)) ?? false;
+}
+
+const sourceOf = (target: InstallTarget): string => target.scriptSource ?? defaultSource();
+
+async function sourceFiles(target: InstallTarget, withWrites: boolean): Promise<string[]> {
+  return (await readdir(sourceOf(target)))
+    .filter((file) => file.endsWith('.py') && (withWrites || file !== WRITER))
+    .sort();
 }
 
 async function hashFile(path: string): Promise<string> {

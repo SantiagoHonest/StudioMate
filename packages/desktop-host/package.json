@@ -1,0 +1,24 @@
+{
+  "name": "@studiomate/desktop-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Trusted process of StudioMate Desktop: policy, proposals, pairing and the local assistant",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "studiomate-host": "./dist/main.js"
+  },
+  "dependencies": {
+    "@studiomate/ableton": "workspace:*",
+    "@studiomate/contracts": "workspace:*",
+    "@studiomate/core": "workspace:*",
+    "@studiomate/mcp-server": "workspace:*",
+    "@studiomate/simulator": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

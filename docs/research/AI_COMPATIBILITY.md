@@ -9,6 +9,7 @@ Consulta: 2026-12-27.
 | Cliente programático (SDK MCP, protocolo 2025-11-25) | Sí | **Sí** | **Sí** (MCP, solo lectura) |
 | Ollama 0.40.25 + `qwen3.5:9b` (script propio) | Sí | **Sí** | **Sí** |
 | Ollama 0.40.25 + `gemma4:12b` (script propio) | Sí | **Sí** | No |
+| Chat interno de StudioMate Desktop + `qwen3.5:9b` | Sí | Con modelo falso | **Sí** (solo lectura, sin ventana) |
 | ollmcp, Goose | Sí | No | No |
 | Claude Code | Sí | No | No |
 | Claude Desktop | Sí | No | No |
@@ -36,6 +37,22 @@ Cinco preguntas, 6–28 s cada una. Memoria libre del sistema: 63 % antes, 19 % 
 cargado. Errores observados: nombres de notas inventados (corregido), `Main` listado como
 retorno (corregido) e «Drift» enumerado bajo «efectos» (aunque indicado como instrumento).
 Lección: dar al modelo los datos ya interpretados.
+
+### Chat interno de StudioMate Desktop (2026-12-27)
+
+`tests/manual/desktop-assistant.mjs`: el mismo asistente de la app, sin la ventana, contra Live
+real y en perfil Observador.
+
+| Pregunta | Resultado |
+| --- | --- |
+| Tempo y compás | Correcto, 47,7 s (incluye carga) |
+| Instrumentos y efectos, retornos y máster | 1.ª vez: no leyó los dispositivos y describió los retornos por su nombre. Corregido con instrucciones; 2.ª vez correcto (Auto Filter, rack de 16 cadenas, Reverb, Delay, Main sin dispositivos), 51 s |
+| Notas del clip de Drift | 1.ª vez: **dijo que no había notas** (no llamó a `get_clip_notes`). 2.ª vez: usó el nombre de la pista como id. Corregido; 3.ª vez correcto (B3, A3, C#3, G#3), 41 s |
+| «Pon el tempo a 100» en Observador | No tiene la herramienta; lo explicó; 2,4 s |
+
+Lección: las descripciones de las herramientas deciden qué consulta el modelo. Un modelo de 9B no
+deduce que tiene que pedir las notas. Las correcciones están en `contracts` (sirven también para
+el MCP) y en las instrucciones del asistente.
 
 ## Clientes MCP para Ollama (gratuitos, no instalados)
 

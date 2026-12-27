@@ -30,6 +30,7 @@ export function parseRuntimeOptions(values: {
   }
   const mode = oneOf(PERMISSION_MODES, values.mode ?? 'read-only', '--mode');
   // Rejected here, before anything is created on disk.
+  // Only StudioMate Desktop, paired with Live, can change it; CLI and MCP read.
   if (adapter === 'ableton' && mode !== 'read-only') {
     throw new StudioMateError('PERMISSION_DENIED', 'Real Ableton Live only allows read-only');
   }

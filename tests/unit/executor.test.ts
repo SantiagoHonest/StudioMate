@@ -46,6 +46,7 @@ describe('writing', () => {
       requestId: id('clip1'),
       trackId: 'track-3',
       slotIndex: 0,
+      lengthBars: 1,
     });
     await executor.execute('set_tempo', { requestId: id('tempo'), tempo: 96 });
 
@@ -60,7 +61,12 @@ describe('writing', () => {
   it('refuses occupied slots, audio tracks and missing scenes', async () => {
     const { executor } = setup();
     const clip = (suffix: string, trackId: string, slotIndex: number) =>
-      executor.execute('create_empty_midi_clip', { requestId: id(suffix), trackId, slotIndex });
+      executor.execute('create_empty_midi_clip', {
+        requestId: id(suffix),
+        trackId,
+        slotIndex,
+        lengthBars: 1,
+      });
 
     await clip('first', 'track-1', 0);
     expect(await clip('again', 'track-1', 0)).toMatchObject({ error: { code: 'CONFLICT' } });

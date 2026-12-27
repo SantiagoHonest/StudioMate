@@ -1,16 +1,4 @@
-import { StudioMateError, type Effect, type PermissionMode } from '@studiomate/contracts';
-
-const ALLOWED_EFFECTS: Record<PermissionMode, readonly Effect[]> = {
-  'read-only': ['read'],
-  // Changes in assisted mode are only proposals until a person approves them.
-  assisted: ['read', 'create', 'modify'],
-  creative: ['read', 'create', 'modify'],
-  administration: ['read', 'administrative'],
-};
-
-export function isAllowed(mode: PermissionMode, effect: Effect): boolean {
-  return ALLOWED_EFFECTS[mode].includes(effect);
-}
+import { StudioMateError, type PermissionMode } from '@studiomate/contracts';
 
 /**
  * Approval channel for destructive actions. It must reach a human directly:

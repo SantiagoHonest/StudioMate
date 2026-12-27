@@ -4,7 +4,7 @@
     { "operation": "create_midi_track", "args": { "name": "Bass" } },
     {
       "operation": "create_empty_midi_clip",
-      "args": { "trackId": "track-3", "slotIndex": 0, "lengthBeats": 8 }
+      "args": { "trackId": "track-3", "slotIndex": 0, "lengthBars": 2 }
     },
     { "operation": "get_track_details", "args": { "trackId": "track-3" } }
   ]

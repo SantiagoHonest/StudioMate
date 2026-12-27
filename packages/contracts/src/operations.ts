@@ -10,6 +10,7 @@ export type PermissionMode = (typeof PERMISSION_MODES)[number];
 export const LIMITS = {
   nameLength: 64,
   clipLengthBeats: 1024,
+  clipLengthBars: 64,
   trackPageSize: 50,
   /** Tempo range documented by the Live Object Model. */
   tempo: { min: 20, max: 999 },
@@ -25,7 +26,10 @@ const name = z
   .max(LIMITS.nameLength)
   .refine((value) => !UNSAFE_CHARS.test(value), 'Control characters are not allowed');
 
-const trackId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const trackId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, 'Use the id from list_tracks, not the track name')
+  .describe('Track id from list_tracks (not its name)');
 
 const requestId = z
   .string()
@@ -61,7 +65,8 @@ export const OPERATIONS = {
   list_tracks: {
     effect: 'read',
     title: 'List tracks',
-    description: 'Paginated list of tracks (id, index, name, type).',
+    description:
+      'Paginated list of tracks (id, index, name, type, instruments). Effects are not listed here: use get_track_details.',
     input: z.strictObject({
       offset: z.int().min(0).default(0),
       limit: z.int().min(1).max(LIMITS.trackPageSize).default(20),
@@ -70,7 +75,8 @@ export const OPERATIONS = {
   get_track_details: {
     effect: 'read',
     title: 'Get track details',
-    description: 'One track with its Session View clips.',
+    description:
+      'One track with its devices (instruments and effects, with rack contents) and its Session View clips. Every clip listed has content even without a name: use get_clip_notes to read its notes.',
     input: z.strictObject({ trackId }),
   },
   get_device_parameters: {
@@ -116,25 +122,26 @@ export const OPERATIONS = {
   create_midi_track: {
     effect: 'create',
     title: 'Create MIDI track',
-    description: 'Appends a MIDI track.',
+    description: 'Appends an empty MIDI track after the existing ones.',
     input: z.strictObject({ requestId, name: name.optional() }),
   },
   create_empty_midi_clip: {
     effect: 'create',
     title: 'Create empty MIDI clip',
-    description: 'Creates an empty clip in a free Session View slot of a MIDI track.',
+    description:
+      'Creates an empty clip in a free Session View slot of a MIDI track. Length in bars of the current time signature.',
     input: z.strictObject({
       requestId,
       trackId,
       slotIndex: z.int().min(0),
-      lengthBeats: z.number().positive().max(LIMITS.clipLengthBeats).default(4),
+      lengthBars: z.int().min(1).max(LIMITS.clipLengthBars),
       name: name.optional(),
     }),
   },
   set_tempo: {
     effect: 'modify',
     title: 'Set tempo',
-    description: 'Sets the Live Set tempo in BPM.',
+    description: 'Sets the Live Set tempo in BPM. Requires transport and recording stopped.',
     input: z.strictObject({
       requestId,
       tempo: z.number().min(LIMITS.tempo.min).max(LIMITS.tempo.max),

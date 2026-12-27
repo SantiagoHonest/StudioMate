@@ -7,6 +7,8 @@ import {
   findUserLibrary,
   inspectInstall,
   install,
+  installedWithWrites,
+  listBackups,
   planInstall,
   purgeState,
   restoreLatestBackup,
@@ -22,12 +24,17 @@ export interface AbletonFlags {
   confirm: boolean;
   /** With uninstall: also delete token, status and backups. */
   purge?: boolean;
+  /** With install: true adds writer.py, false installs the read-only script. */
+  withWrites?: boolean | undefined;
+  /** With restore: name of the backup (see inspect); default the most recent. */
+  backup?: string | undefined;
 }
 
 export async function runAbletonCommand(command: string, flags: AbletonFlags): Promise<void> {
   const target: InstallTarget = {
     userLibrary: flags.userLibrary ?? (await findUserLibrary()),
     stateDir: stateDir(),
+    withWrites: flags.withWrites,
   };
 
   switch (command) {
@@ -42,7 +49,7 @@ export async function runAbletonCommand(command: string, flags: AbletonFlags): P
     case 'restore':
       print(
         flags.confirm
-          ? { restored: await restoreLatestBackup(target) }
+          ? { restored: await restoreLatestBackup(target, flags.backup) }
           : { dryRun: true, wouldRestoreTo: destinationOf(target) },
       );
       return;
@@ -68,6 +75,8 @@ async function inspect(target: InstallTarget): Promise<void> {
     userLibraryExists: await exists(target.userLibrary),
     remoteScript: destinationOf(target),
     installState: await inspectInstall(target),
+    installedWithWrites: await installedWithWrites(target),
+    backups: await listBackups(target),
   });
 }
 
@@ -113,7 +122,12 @@ async function installCommand(target: InstallTarget, confirm: boolean): Promise<
     return;
   }
   const plan = await install(target);
-  print({ installed: plan.destination, next: 'Restart Live and select StudioMateProbe' });
+  const writes = await installedWithWrites(target);
+  print({
+    installed: plan.destination,
+    flavor: writes ? 'read and paired writes' : 'read-only',
+    next: 'Restart Live and select StudioMateProbe',
+  });
 }
 
 async function uninstallCommand(target: InstallTarget, flags: AbletonFlags): Promise<void> {

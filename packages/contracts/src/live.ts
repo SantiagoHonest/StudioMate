@@ -31,6 +31,8 @@ export interface AdapterInfo {
 }
 
 export interface AdapterCapabilities {
+  /** Whether this adapter can apply changes now (real Live: paired with StudioMate Desktop). */
+  canWrite: boolean;
   connected: boolean;
   /** `unknown` when Live does not report it; never guessed. */
   edition: Edition | 'unknown';
@@ -41,6 +43,8 @@ export interface AdapterCapabilities {
 
 export interface TransportState {
   isPlaying: boolean;
+  /** `null` when this Live build does not report it. */
+  isRecording: boolean | null;
   tempo: number;
   timeSignature: { numerator: number; denominator: number };
 }
@@ -164,6 +168,11 @@ export interface TrackPage {
  */
 export interface AbletonAdapter {
   readonly info: AdapterInfo;
+  /**
+   * Identity of the set and of the connection, part of every proposal: a different value means
+   * another set, a restart or a new pairing, and pending approvals no longer apply.
+   */
+  identity(signal: AbortSignal): Promise<string>;
   getCapabilities(signal: AbortSignal): Promise<AdapterCapabilities>;
   getLiveSet(signal: AbortSignal): Promise<LiveSetSummary>;
   getTransport(signal: AbortSignal): Promise<TransportState>;
@@ -184,7 +193,13 @@ export interface AbletonAdapter {
     signal: AbortSignal,
   ): Promise<NotePage>;
   browseLibrary(query: BrowserQuery, signal: AbortSignal): Promise<BrowserPage>;
-  createMidiTrack(name: string | undefined, signal: AbortSignal): Promise<TrackSummary>;
-  createMidiClip(clip: NewMidiClip, signal: AbortSignal): Promise<ClipSummary>;
-  setTempo(tempo: number, signal: AbortSignal): Promise<TransportState>;
+  createMidiTrack(
+    name: string | undefined,
+    signal: AbortSignal,
+    requestId: string,
+  ): Promise<TrackSummary>;
+  createMidiClip(clip: NewMidiClip, signal: AbortSignal, requestId: string): Promise<ClipSummary>;
+  setTempo(tempo: number, signal: AbortSignal, requestId: string): Promise<TransportState>;
+  /** After an uncertain outcome: whether that change was applied. Never retries it. */
+  wasApplied?(requestId: string, signal: AbortSignal): Promise<boolean>;
 }

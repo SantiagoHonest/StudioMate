@@ -1,0 +1,42 @@
+# Validación de escritura (pasos A–D)
+
+## Probado sin Ableton
+
+Con el simulador y el Live falso (`tests/live-bridge/bridge.test.ts`,
+`tests/unit/desktop-session.test.ts`, `tests/unit/policy.test.ts`). El Live falso ejecuta el
+Remote Script real, pero no dice nada de cómo se comporta Ableton.
+
+| Paso | Comprobación |
+| --- | --- |
+| A | Sin emparejar se rechaza todo, incluida una llamada directa al puente con una firma inventada |
+| A | El código no aparece en respuestas, registro ni `probe-status.json`; se usa una vez; 3 intentos; tras 3 emparejamientos fallidos, el script deja de emparejar |
+| A | Un emparejamiento solo se completa desde la conexión que lo inició |
+| A | Cualquier proceso puede bloquear, y entonces Live olvida la clave. Un Live reiniciado no acepta la clave anterior |
+| A | La propuesta es inmutable y única; su aprobación vale una vez. El rechazo y la revocación al bloquear funcionan |
+| A | Bloquear con una propuesta aprobada aún sin aplicar impide aplicarla |
+| A | Un script instalado en modo solo lectura rechaza el emparejamiento |
+| A | El modelo no ve herramientas para aprobar; el `requestId` que inventa se ignora |
+| A | El MCP y la CLI no pueden enviar cambios a Live real |
+| B | Tempo: se aplica una vez. Repetir el mismo id no vuelve a aplicarlo; el mismo id con otro valor da conflicto |
+| B | Con el transporte en marcha, el cambio de tempo se rechaza |
+| C | La pista MIDI se añade al final sin cambiar las anteriores; Lite admite hasta 8 |
+| D | El clip vacío se crea en una ranura vacía. Se rechaza en una ranura ocupada o en una pista de audio |
+| D | 2 compases en 3/4 dan 6 tiempos (a través de la aprobación) |
+| — | Una pista protegida por id o por nombre bloquea el cambio |
+| — | Si se pierde la respuesta, se consulta si el cambio se aplicó y no se reintenta (simulador) |
+
+No probado: que la firma caducada (30 s) se rechace, ni un `create_midi_track` en una edición
+distinta de Lite.
+
+## Pendiente en Ableton (necesita a la persona)
+
+1. Instalar el script con escritura sobre un **set desechable**. Procedimiento y restauración en
+   `docs/roadmap/CURRENT_STATUS.md`.
+2. Emparejar: comprobar que la palabra coincide y que el código **no** aparece en `Log.txt`.
+3. B: con Live parado, proponer y aceptar un tempo; comprobar el valor y deshacer con ⌘Z.
+4. C: proponer una pista MIDI y comprobar que las demás no cambian; ⌘Z. Opcional: llenar hasta 8
+   pistas y ver qué responde Live Lite a la novena.
+5. D: proponer un clip de 2 compases en una ranura vacía; ⌘Z.
+6. Bloquear con una propuesta pendiente. Quitar y volver a poner el script en Control Surface y
+   comprobar que la app pide emparejar de nuevo.
+7. Cambiar el tempo en Live entre la propuesta y la aprobación: debe dar conflicto.

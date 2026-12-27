@@ -31,6 +31,10 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
   private readonly edition: Edition;
   private readonly sceneCount: number;
   private tempo = 120;
+  private playing = false;
+  private readonly applied = new Set<string>();
+  /** Changes per Live session, like the Remote Script's session id. */
+  private readonly sessionId = `simulator-${Math.random().toString(36).slice(2)}`;
   private nextTrackNumber = 1;
   private readonly tracks: TrackDetails[] = [];
   private connected = true;
@@ -53,6 +57,11 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
     this.connected = true;
   }
 
+  /** Stands for the user pressing Play or Stop. */
+  setPlaying(playing: boolean): void {
+    this.playing = playing;
+  }
+
   /** The next write is applied but its confirmation is lost. */
   loseNextWriteConfirmation(): void {
     this.dropAfterNextWrite = true;
@@ -62,6 +71,7 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
 
   getCapabilities(): Promise<AdapterCapabilities> {
     return Promise.resolve({
+      canWrite: this.connected,
       connected: this.connected,
       edition: this.edition,
       liveVersion: null,
@@ -119,8 +129,12 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
 
   // --- Writes ---
 
-  createMidiTrack(name: string | undefined): Promise<TrackSummary> {
-    return this.applyWrite(() => {
+  createMidiTrack(
+    name: string | undefined,
+    _signal?: AbortSignal,
+    requestId?: string,
+  ): Promise<TrackSummary> {
+    return this.applyWrite(requestId, () => {
       const { maxTracks } = EDITION_LIMITS[this.edition];
       if (maxTracks !== null && this.tracks.length >= maxTracks) {
         throw new StudioMateError(
@@ -132,8 +146,12 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
     });
   }
 
-  createMidiClip({ trackId, slotIndex, lengthBeats, name }: NewMidiClip): Promise<ClipSummary> {
-    return this.applyWrite(() => {
+  createMidiClip(
+    { trackId, slotIndex, lengthBeats, name }: NewMidiClip,
+    _signal?: AbortSignal,
+    requestId?: string,
+  ): Promise<ClipSummary> {
+    return this.applyWrite(requestId, () => {
       const track = this.findTrack(trackId);
       if (track.type !== 'midi') {
         throw new StudioMateError('CONFLICT', 'MIDI clips can only be created on MIDI tracks');
@@ -150,8 +168,15 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
     });
   }
 
-  setTempo(tempo: number): Promise<TransportState> {
-    return this.applyWrite(() => {
+  identity(): Promise<string> {
+    return this.whenConnected(() => this.sessionId);
+  }
+
+  setTempo(tempo: number, _signal?: AbortSignal, requestId?: string): Promise<TransportState> {
+    return this.applyWrite(requestId, () => {
+      if (this.playing) {
+        throw new StudioMateError('CONFLICT', 'Stop the transport before changing the tempo');
+      }
       this.tempo = tempo;
       return this.transport();
     });
@@ -168,8 +193,14 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
     });
   }
 
-  private async applyWrite<T>(action: () => T): Promise<T> {
+  /** Like the Remote Script: remembers applied ids so an uncertain outcome can be checked. */
+  wasApplied(requestId: string): Promise<boolean> {
+    return Promise.resolve(this.applied.has(requestId));
+  }
+
+  private async applyWrite<T>(requestId: string | undefined, action: () => T): Promise<T> {
     const result = await this.whenConnected(action);
+    if (requestId) this.applied.add(requestId);
     if (this.dropAfterNextWrite) {
       this.dropAfterNextWrite = false;
       this.connected = false;
@@ -183,7 +214,8 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
 
   private transport(): TransportState {
     return {
-      isPlaying: false,
+      isPlaying: this.playing,
+      isRecording: false,
       tempo: this.tempo,
       timeSignature: { numerator: 4, denominator: 4 },
     };

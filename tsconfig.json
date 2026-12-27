@@ -6,6 +6,7 @@
     { "path": "packages/simulator" },
     { "path": "packages/ableton" },
     { "path": "packages/mcp-server" },
-    { "path": "packages/cli" }
+    { "path": "packages/cli" },
+    { "path": "packages/desktop-host" }
   ]
 }

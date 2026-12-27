@@ -4,15 +4,16 @@
 | --- | --- | --- |
 | 00 | Investigación y decisiones | Hecha |
 | 01 | Repositorio, calidad, contratos, núcleo | Hecha |
-| 02 | Simulador, MCP y CLI | Base hecha |
-| 02b | Probar con Claude Code, Desktop, Codex y Ollama | Parcial: SDK y Ollama |
-| 03a | Prueba de viabilidad en Live Lite: Remote Script de solo lectura | Código listo; falta ejecutarlo en Live |
-| 03b | Escrituras con deshacer y confirmación nativa | Pendiente |
+| 02 | Simulador, MCP y CLI | Hecha |
+| 02b | Probar con Claude Code, Desktop, Codex y Ollama | Parcial: Ollama probado; clientes externos sin probar |
+| 03a | Lectura de Live 12 Lite con StudioMateProbe | Hecha en Ableton real |
+| 03b | Escritura controlada: emparejamiento, propuestas, tempo, pista y clip | Probada con simulador y Live falso; falta Ableton |
+| 05a | StudioMate Desktop: Estudio, Permisos, Conexiones, Asistente | `.app` creada para este Mac; falta recorrer la ventana |
+| 05b | Planes en bloque, «automático» en Live real, emparejamiento persistente | Pendiente |
 | 04 | Perfiles, catálogo de sonidos, workflows musicales | Pendiente |
-| 05 | App gráfica con confirmaciones | Pendiente |
-| 06 | Empaquetado, firma e instaladores | Pendiente |
+| 06 | Firma, notarización e instalador distribuible | Pendiente (cuenta de desarrollador de Apple) |
 | 07 | Adaptadores SynthMate y MusicLens | Pendiente |
 
-**Criterio para cerrar 03a:** con un set de prueba, leer tempo y pistas desde Live 12 Lite sin
-cortes de audio, y responder a las hipótesis 1–4 de
-[capacidades](../research/ABLETON_CAPABILITIES.md).
+**Criterio para cerrar 03b:** con un set desechable y el script en modo escritura, pasar los pasos
+A–D de la [validación de escritura](../testing/WRITE_VALIDATION.md), comprobar ⌘Z a mano y
+confirmar que el código de emparejamiento no aparece en `Log.txt`.

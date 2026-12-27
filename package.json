@@ -17,7 +17,9 @@
     "test": "tsc -b && vitest run tests/unit",
     "test:integration": "tsc -b && vitest run tests/integration tests/live-bridge",
     "test:security": "tsc -b && vitest run tests/security",
-    "verify": "tsc -b && tsc -p tests/tsconfig.json && eslint . && prettier --check . && vitest run"
+    "verify": "tsc -b && tsc -p tests/tsconfig.json && eslint . && prettier --check . && vitest run && corepack pnpm --filter @studiomate/desktop typecheck && corepack pnpm --filter @studiomate/desktop test",
+    "desktop:dev": "tsc -b && corepack pnpm --filter @studiomate/desktop tauri dev",
+    "desktop:build": "node scripts/build-desktop.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -25,8 +27,11 @@
     "@studiomate/ableton": "workspace:*",
     "@studiomate/contracts": "workspace:*",
     "@studiomate/core": "workspace:*",
+    "@studiomate/desktop-host": "workspace:*",
     "@studiomate/simulator": "workspace:*",
     "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
     "eslint": "10.16.0",
     "prettier": "3.9.6",
     "typescript": "6.0.3",

@@ -9,6 +9,26 @@ export const helloSchema = z.object({
   sessionId: z.string(),
   liveVersion: z.string().nullable(),
   variant: z.string().nullable(),
+  /** Absent in script 0.1.0, which cannot write. */
+  writes: z.boolean().optional(),
+  keyId: z.string().nullable().optional(),
+});
+
+export const pairBeginSchema = z.object({ word: z.string(), expiresIn: count });
+export const pairFinishSchema = z.object({ keyId: z.string(), sessionId: z.string() });
+export const lockSchema = z.object({ locked: z.literal(true) });
+export const appliedSchema = z.object({ applied: z.boolean() });
+export const tempoChangeSchema = z.object({ tempo: z.number(), replayed: z.boolean() });
+export const trackChangeSchema = z.object({
+  trackId: z.string(),
+  index: count,
+  replayed: z.boolean(),
+});
+export const clipChangeSchema = z.object({
+  trackId: z.string(),
+  slotIndex: count,
+  lengthBeats: z.number(),
+  replayed: z.boolean(),
 });
 
 export const overviewSchema = z.object({
@@ -16,6 +36,8 @@ export const overviewSchema = z.object({
   numerator: z.int(),
   denominator: z.int(),
   isPlaying: z.boolean(),
+  isRecording: z.boolean().optional(),
+  setId: z.string().optional(),
   trackCount: count,
   sceneCount: count,
   returnTrackCount: count,

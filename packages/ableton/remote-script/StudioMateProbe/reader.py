@@ -104,6 +104,9 @@ class Reader(object):
             "numerator": _get(song, "signature_numerator"),
             "denominator": _get(song, "signature_denominator"),
             "isPlaying": _get(song, "is_playing"),
+            "isRecording": bool(_get(song, "record_mode", False) or _get(song, "session_record", False)),
+            # Changes when another set is opened, so approvals for the previous one stop applying.
+            "setId": "%x" % _get(song, "_live_ptr", 0),
             "trackCount": len(_get(song, "tracks", [])),
             "sceneCount": len(scenes),
             "returnTrackCount": len(_get(song, "return_tracks", [])),
@@ -277,6 +280,13 @@ class Reader(object):
                 is_master = index >= returns
                 return track, index, "master" if is_master else "return"
         raise BridgeError("NOT_FOUND", "Track not found")
+
+    @property
+    def session_id(self):
+        return self._session_id
+
+    def track_id(self, track, fallback):
+        return self._track_id(track, fallback)
 
     def _track_id(self, track, fallback):
         pointer = _get(track, "_live_ptr")

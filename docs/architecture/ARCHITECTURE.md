@@ -3,16 +3,19 @@
 ## Vista general
 
 ```
-Cliente MCP (Claude, Codex, …) ──stdio──► mcp-server ─┐
+Cliente MCP (Claude, Codex, …) ──stdio──► mcp-server ─┐      (solo lectura en Live real)
 Persona / script ─────────────────────► cli ──────────┤
+StudioMate Desktop (Vue) ─► Tauri (Rust) ─stdio─► desktop-host ─┤  (política, propuestas,
+                                                      │         emparejamiento, chat Ollama)
                                                       ▼
-                                              core (Executor)
+                                              core (Executor + policy)
                                                       │ AbletonAdapter
                                    ┌──────────────────┴───────────────┐
                               simulator          ableton ──socket Unix──► StudioMateProbe (en Live)
 ```
 
-El razonamiento ocurre en el cliente. StudioMate solo ejecuta operaciones tipadas.
+Con clientes externos, el razonamiento ocurre en el cliente. El chat interno razona con un modelo
+local de Ollama. En ambos casos, StudioMate solo ejecuta operaciones tipadas.
 
 ## Módulos
 
@@ -24,6 +27,8 @@ El razonamiento ocurre en el cliente. StudioMate solo ejecuta operaciones tipada
 | `ableton` | Adaptador real (solo lectura), Remote Script en Python, instalador | contracts, zod |
 | `mcp-server` | Traduce operaciones a herramientas MCP por stdio | core, simulator, SDK |
 | `cli` | Operaciones y workflows declarativos sin IA | core, simulator |
+| `desktop-host` | Proceso de confianza de la app: sesión, política, propuestas en memoria, emparejamiento, historial, chat con Ollama, ejemplos MCP | core, ableton, simulator, mcp-server |
+| `apps/desktop` | Interfaz Vue 3 + Pinia y envoltorio Tauri. Solo muestra y pregunta | desktop-host (por stdio) |
 
 Aplazados hasta que haya una necesidad real: perfiles, catálogo de sonidos, workflows musicales
 propios (hoy basta el JSON de la CLI), integraciones y diagnóstico (lo cubren `get_studio_state` y
@@ -50,21 +55,26 @@ operación conocida → permiso → esquema → `requestId` duplicado → límit
 | D9 | Remote Script propio + socket Unix | Ver [alternativas](../research/MCP_ALTERNATIVES.md) | Más trabajo que un fork |
 | D10 | No usar Extensions SDK como base | Solo Suite y en beta | Revisar al estabilizarse |
 | D11 | Adaptador explícito, sin respaldo al simulador | Nunca presentar datos inventados como reales | Hay que indicar `--adapter` |
-| D12 | Ableton real forzado a `read-only` en opciones, núcleo, adaptador y script | Defensa en profundidad | — |
+| D12 | CLI y MCP en `read-only` con Live real; cambios solo desde Desktop emparejado | Defensa en profundidad; el token de transporte no autoriza cambios | Un cliente externo no puede proponer cambios todavía |
+| D13 | Un proceso de confianza en TypeScript tras Tauri, en vez de reescribir el núcleo en Rust | Una sola política para todos los clientes | Binario de ~114 MB con Node embebido |
+| D14 | Emparejamiento por sesión de Live con código en la barra de estado; clave solo en memoria | Sin secretos en disco legibles por un agente | Hay que emparejar al abrir Live ([detalle](../security/AUTHORIZATION.md)) |
+| D15 | Real Live como máximo «preguntar» en esta fase | El permiso de un archivo editable no puede habilitar cambios solos | Sin autonomía real todavía |
 
-## Puente con Live (implementado, pendiente de validar en Live real)
+## Puente con Live (lectura validada en Live 12.4.17 Lite)
 
 - **Sin hilos:** Live llama a `update_display()` en su hilo principal (~100 ms); ahí se atiende el
   socket en modo no bloqueante y se lee el modelo. Trabajo acotado por ciclo.
 - **Transporte:** socket Unix en `~/Library/Application Support/StudioMate/run` (directorio
   `0700`, socket `0600`), JSON por líneas, versión de protocolo, token aleatorio de 256 bits, ids
   sin repetición, petición ≤ 4 kB, respuesta ≤ 512 kB, ≤ 4 clientes, cierre por inactividad.
-- **Capas:** `bridge.py` (transporte, sin música) y `reader.py` (solo lecturas). Cada respuesta
+- **Capas:** `bridge.py` (transporte, sin música), `reader.py` (solo lecturas) y `writer.py`
+  (opcional: emparejamiento y tres cambios firmados). Cada respuesta
   lleva el tiempo que ocupó el hilo principal (`elapsedMs`).
 - **Cliente:** conexión persistente, reconecta en la siguiente petición, valida toda respuesta.
 - **Sin TCP.** En Windows no hay alternativa implementada (el Python de Live no ofrece allí
   `AF_UNIX`; sin verificar): habrá que diseñar named pipe o loopback autenticado.
-- **Latencia esperada:** hasta un ciclo (~100 ms) por lectura; sin medir en Live.
+- **Latencia medida:** unos 100 ms por consulta (un ciclo de `update_display`); ver
+  [informe de lectura](../testing/READ_PHASE_REPORT.md).
 
 ## Modo assisted
 
@@ -73,10 +83,11 @@ terminal (`studiomate approvals approve <id>`) y el modelo repite la misma llama
 cambiaron los argumentos o el set; cada aprobación sirve una vez. Los `requestId` aplicados e
 inciertos se guardan en un diario (solo ids y hashes).
 
-## Reversibilidad (diseño, sin escrituras en Live todavía)
+## Reversibilidad
 
-Antes de habilitarlas: una operación = un paso de deshacer de Live (por verificar), resultado
-incierto → leer estado y decidir con el usuario, nunca reintento automático.
+Cada cambio va dentro de `begin_undo_step`/`end_undo_step` (que agrupe en Live: sin comprobar).
+Después se vuelve a leer el resultado. Ante un resultado incierto, se pregunta al script
+(`was_applied`) y nunca se reintenta automáticamente. No se promete atomicidad.
 
 ## Compactación de contexto
 

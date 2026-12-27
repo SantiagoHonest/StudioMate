@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - apps/*
 
 # Keep the package store inside the project: no writes to user-wide locations.
 storeDir: .pnpm-store
@@ -8,3 +9,8 @@ storeDir: .pnpm-store
 minimumReleaseAge: 10080 # minutes (7 days)
 strictDepBuilds: true
 savePrefix: ''
+
+# Reviewed install scripts. esbuild's only checks its platform binary, which is already
+# installed as an optional dependency: not needed, so it stays disabled.
+allowBuilds:
+  esbuild: false

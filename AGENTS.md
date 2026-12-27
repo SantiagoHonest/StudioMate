@@ -10,7 +10,10 @@ Lee antes: `docs/architecture/ARCHITECTURE.md`, `docs/security/SECURITY_MODEL.md
   push, no cambiar de rama, no tocar remotos ni configuración de Git. La identidad Git pendiente no
   bloquea el desarrollo local. No tocar configuración global de npm o pnpm.
 - No instalar ni modificar nada de Ableton, ni configuraciones de clientes de IA, sin autorización.
-- Ableton real es **solo lectura**. El Remote Script no puede contener mutadores (hay test).
+- El script **instalado** en Ableton es de solo lectura. `writer.py` (tempo, pista MIDI, clip vacío)
+  solo se instala con `--with-writes` y autorización expresa, sobre un set desechable. Esos tres
+  son los únicos mutadores admitidos (hay test). Los cambios en Live solo llegan desde StudioMate
+  Desktop emparejado; CLI y MCP leen.
 - No modificar otros repositorios (SynthMate, MusicLens) ni instalar nada en Ableton sin permiso.
 - Sin infraestructura cloud ni workflows activos en `.github/workflows`.
 - Nunca: ejecución de código o shell desde el MCP, acceso arbitrario a archivos, puertos públicos,

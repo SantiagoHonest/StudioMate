@@ -3,9 +3,10 @@
 Asistente local de producción musical para Ableton Live, independiente del proveedor de IA.
 Parte del ecosistema Sensorium Lab.
 
-> **Estado:** hay un simulador y un puente de **solo lectura** para Ableton Live. El puente está
-> probado contra un Live falso; **todavía no contra Ableton real**
-> (ver [prueba de Ableton](docs/testing/ABLETON_PROBE.md)).
+> **Estado:** la lectura de Ableton Live 12 Lite está probada en Ableton real. La escritura
+> controlada (tempo, pista MIDI, clip vacío) y StudioMate Desktop están probados con el simulador
+> y un Live falso; **la escritura no está probada en Ableton**. Ver
+> [estado actual](docs/roadmap/CURRENT_STATUS.md).
 
 ## Requisitos
 
@@ -21,6 +22,17 @@ corepack pnpm run verify                  # funciona sin conexión
 ```
 
 Comandos: `lint`, `typecheck`, `test`, `test:integration`, `test:security`, `build`, `verify`.
+
+## StudioMate Desktop
+
+```bash
+corepack pnpm run desktop:dev     # desarrollo (necesita Rust: rustup, solo para tu usuario)
+corepack pnpm run desktop:build   # .app y .dmg para este Mac
+```
+
+La app compilada queda en `apps/desktop/src-tauri/target/release/bundle/`. Instalación para otra
+persona: [guía](docs/distribution/DESKTOP_INSTALL.md). Autorización de cambios:
+[cómo funciona](docs/security/AUTHORIZATION.md).
 
 ## Elegir adaptador
 
@@ -40,7 +52,8 @@ node packages/cli/dist/main.js ableton install          # dry run, no escribe na
 
 `node <REPO>/packages/mcp-server/dist/main.js --adapter simulator|ableton [--mode read-only|assisted|creative] [--edition lite|…]`
 
-Por defecto `read-only`. `--edition` solo vale para el simulador; con `ableton` solo `read-only`.
+Por defecto `read-only`. `--edition` solo vale para el simulador; con `ableton` solo `read-only`:
+los cambios en Live real se aprueban en StudioMate Desktop.
 
 **Claude Code:** copia [examples/claude-code.mcp.json](examples/claude-code.mcp.json) como
 `.mcp.json` en la raíz (alcance de proyecto), abre una sesión nueva, aprueba los servidores y
@@ -80,6 +93,9 @@ packages/simulator   Adaptador simulado de Ableton
 packages/ableton     Adaptador real, Remote Script e instalador
 packages/mcp-server  Servidor MCP (stdio)
 packages/cli         Operaciones deterministas sin IA
+packages/desktop-host Proceso de confianza de StudioMate Desktop
+apps/desktop         Interfaz (Vue 3 + Pinia) y app nativa (Tauri)
+scripts/             Compilación de la app y de su binario
 ```
 
 ## Documentación
@@ -87,7 +103,7 @@ packages/cli         Operaciones deterministas sin IA
 - [Visión](docs/product/VISION.md) · [Costes](docs/product/COST_MODEL.md)
 - [Arquitectura](docs/architecture/ARCHITECTURE.md) · [Local-first](docs/architecture/LOCAL_FIRST.md) · [Contratos](docs/architecture/INTEGRATION_CONTRACTS.md) · [Cloudflare](docs/architecture/CLOUDFLARE_OPTIONS.md)
 - [Ableton](docs/research/ABLETON_CAPABILITIES.md) · [Alternativas MCP](docs/research/MCP_ALTERNATIVES.md) · [IA](docs/research/AI_COMPATIBILITY.md)
-- [Seguridad](docs/security/SECURITY_MODEL.md) · [Privacidad](docs/security/PRIVACY.md) · [Cadena de suministro](docs/security/SUPPLY_CHAIN.md)
-- [Distribución](docs/distribution/DISTRIBUTION_STRATEGY.md) · [Instalación](docs/distribution/INSTALLATION_STRATEGY.md)
-- [Prueba de Ableton](docs/testing/ABLETON_PROBE.md) · [Escenarios](docs/testing/ACCEPTANCE_SCENARIOS.md) · [Rendimiento](docs/testing/PERFORMANCE.md)
+- [Seguridad](docs/security/SECURITY_MODEL.md) · [Autorización](docs/security/AUTHORIZATION.md) · [Privacidad](docs/security/PRIVACY.md) · [Cadena de suministro](docs/security/SUPPLY_CHAIN.md)
+- [Distribución](docs/distribution/DISTRIBUTION_STRATEGY.md) · [Instalar Desktop](docs/distribution/DESKTOP_INSTALL.md) · [Instalación](docs/distribution/INSTALLATION_STRATEGY.md)
+- [Prueba de Ableton](docs/testing/ABLETON_PROBE.md) · [Escenarios](docs/testing/ACCEPTANCE_SCENARIOS.md) · [Rendimiento](docs/testing/PERFORMANCE.md) · [Validación de escritura](docs/testing/WRITE_VALIDATION.md)
 - [Hoja de ruta](docs/roadmap/ROADMAP.md) · [Estado actual](docs/roadmap/CURRENT_STATUS.md)

@@ -61,7 +61,11 @@ def _read_token(directory):
 
 
 class _Client(object):
+    _next_id = 0
+
     def __init__(self, connection):
+        _Client._next_id += 1
+        self.id = _Client._next_id  # lets a pairing stay bound to the connection that started it
         self.connection = connection
         self.inbound = b""
         self.outbound = b""
@@ -167,7 +171,7 @@ class Bridge(object):
             ):
                 raise BridgeError("UNAUTHORIZED", "Authentication failed")
             request_id = self._check_envelope(client, request)
-            result = self._handler(request.get("method"), request.get("params") or {})
+            result = self._handler(request.get("method"), request.get("params") or {}, client.id)
             response = {"v": PROTOCOL_VERSION, "id": request_id, "ok": True, "result": result}
         except BridgeError as error:
             response = _failure(request_id, error.code, str(error))

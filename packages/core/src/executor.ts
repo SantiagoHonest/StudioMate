@@ -10,9 +10,11 @@ import {
 } from '@studiomate/contracts';
 import { handlers, type HandlerContext } from './handlers.js';
 import { RequestLedger } from './idempotency.js';
-import type { ProposalStore } from './approvals.js';
+import { PROPOSAL_LIFETIME_MS, type ProposalRepository } from './approvals.js';
 import { hashFingerprint, type Journal } from './journal.js';
-import { assertConfirmed, isAllowed, type ConfirmDestructive } from './permissions.js';
+import { assertConfirmed, type ConfirmDestructive } from './permissions.js';
+import { decide, policyForMode, type Decision, type Policy } from './policy.js';
+import { previewChange } from './preview.js';
 import { RateLimiter } from './rate-limiter.js';
 
 /** Minimal local log record: no arguments, names or musical content. */
@@ -33,11 +35,23 @@ export interface ExecutorOptions {
   maxWritesPerMinute?: number;
   /** Persists applied request ids across restarts. */
   journal?: Journal;
-  /** Required for assisted mode. */
-  proposals?: ProposalStore;
+  /** Required whenever a change can be asked for. */
+  proposals?: ProposalRepository;
+  /**
+   * Live policy of StudioMate Desktop, read on every request so a lock applies at once.
+   * When absent, the fixed policy of `mode` applies (CLI and MCP).
+   */
+  policy?: () => Policy;
+  /** Only StudioMate Desktop, paired with Live, may send changes to real Live. */
+  allowLiveWrites?: boolean;
+  /** At most one proposal waiting at a time (StudioMate Desktop). */
+  singlePendingProposal?: boolean;
+  /** Where the person approves, told to the caller when a change waits. */
+  approvalHint?: string;
+  now?: () => number;
 }
 
-interface Envelope {
+export interface Envelope {
   operationId: string;
   operation: string;
   source: { kind: 'simulator' | 'live'; name: string };
@@ -62,11 +76,14 @@ export class Executor {
 
   constructor(private readonly options: ExecutorOptions) {
     this.mode = options.mode ?? 'read-only';
-    // Writing to real Live stays disabled in this phase, whatever the caller asks for.
-    if (options.adapter.info.kind === 'live' && this.mode !== 'read-only') {
+    const isLive = options.adapter.info.kind === 'live';
+    if (isLive && this.mode !== 'read-only') {
       throw new StudioMateError('PERMISSION_DENIED', 'Real Ableton Live only allows read-only');
     }
-    if (this.mode === 'assisted' && !options.proposals) {
+    if (isLive && options.allowLiveWrites && !options.proposals) {
+      throw new StudioMateError('INVALID_ARGUMENTS', 'Changes to real Live need a proposal store');
+    }
+    if ((this.mode === 'assisted' || options.policy) && !options.proposals) {
       throw new StudioMateError('INVALID_ARGUMENTS', 'Assisted mode needs a proposal store');
     }
     this.ledger = new RequestLedger(options.journal);
@@ -85,17 +102,23 @@ export class Executor {
 
     try {
       const definition = this.findOperation(operation);
-      this.assertPermission(operation, definition);
+      const name = operation as OperationName;
+      this.assertAllowed(await this.decision(name, {}, signal));
       const input = this.parseInput(definition, args);
       requestId = typeof input.requestId === 'string' ? input.requestId : null;
 
-      const run = (): Promise<unknown> => this.invoke(operation as OperationName, input, signal);
-      const { data, replayed } =
-        definition.effect === 'read' || requestId === null
-          ? { data: await run(), replayed: false }
-          : await this.ledger.run(requestId, fingerprintOf(operation, input), () =>
-              this.write(operation, definition, input, run),
-            );
+      const run = (): Promise<unknown> => this.invoke(name, input, signal);
+      let result: { data: unknown; replayed: boolean };
+      if (definition.effect === 'read' || requestId === null) {
+        result = { data: await run(), replayed: false };
+      } else {
+        // Checked again with the target track, now that the arguments are known.
+        const { rule } = this.assertAllowed(await this.decision(name, input, signal));
+        result = await this.ledger.run(requestId, fingerprintOf(operation, input), () =>
+          this.write(name, definition, input, rule, run, signal),
+        );
+      }
+      const { data, replayed } = result;
 
       this.record(envelope, requestId, replayed ? 'replayed' : 'ok');
       return { ...envelope, ok: true, replayed, data };
@@ -113,14 +136,38 @@ export class Executor {
     return OPERATIONS[operation as OperationName];
   }
 
-  private assertPermission(operation: string, { effect }: OperationDefinition): void {
-    // Destructive effects are never granted by a mode alone; see write().
-    if (effect !== 'destructive' && !isAllowed(this.mode, effect)) {
+  /** The policy decision for this request; reading the target track never changes it. */
+  private async decision(
+    operation: OperationName,
+    input: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+  ): Promise<Decision> {
+    const { adapter } = this.options;
+    if (OPERATIONS[operation].effect === 'read') return { rule: 'auto', reason: 'read' };
+    if (adapter.info.kind === 'live' && !this.options.allowLiveWrites) {
+      return { rule: 'block', reason: 'This client can only read real Live' };
+    }
+    let track;
+    if (typeof input.trackId === 'string') {
+      // An unknown or unreadable target is ambiguous: getTrack throws and the change stops.
+      const found = await adapter.getTrack(input.trackId, signal ?? AbortSignal.timeout(5_000));
+      track = { id: found.id, name: found.name };
+    }
+    return decide(this.policy(), { operation, target: adapter.info.kind, track });
+  }
+
+  private assertAllowed(decision: Decision): Decision {
+    if (decision.rule === 'block') {
       throw new StudioMateError(
         'PERMISSION_DENIED',
-        `"${operation}" is not allowed in ${this.mode} mode. Only the user can change the mode.`,
+        `${decision.reason}. Only the user can change permissions.`,
       );
     }
+    return decision;
+  }
+
+  private policy(): Policy {
+    return this.options.policy?.() ?? policyForMode(this.mode);
   }
 
   private parseInput(definition: OperationDefinition, args: unknown): Record<string, unknown> {
@@ -135,17 +182,21 @@ export class Executor {
 
   /** Changes run one at a time, so the adapter never receives concurrent writes. */
   private write(
-    operation: string,
+    operation: OperationName,
     definition: OperationDefinition,
     input: Record<string, unknown>,
+    rule: Decision['rule'],
     run: () => Promise<unknown>,
+    signal: AbortSignal | undefined,
   ): Promise<unknown> {
     this.limiter.consume();
     const task = this.writeQueue.then(async () => {
-      if (this.mode === 'assisted') await this.requireApproval(operation, input);
+      if (rule === 'ask') await this.requireApproval(operation, input);
       if (definition.effect === 'destructive') {
         await assertConfirmed(this.mode, operation, this.options.confirmDestructive);
       }
+      // A lock or a new rule set while this change waited applies before it reaches Live.
+      this.assertAllowed(await this.decision(operation, input, signal));
       return run();
     });
     this.writeQueue = task.catch(() => undefined); // the caller receives the error through `task`
@@ -156,40 +207,62 @@ export class Executor {
    * First call: stores a proposal and stops. A later identical call applies it, but only if a
    * person approved it and the set has not changed meanwhile. Each approval works once.
    */
-  private async requireApproval(operation: string, input: Record<string, unknown>): Promise<void> {
-    const store = this.options.proposals;
+  private async requireApproval(
+    operation: OperationName,
+    input: Record<string, unknown>,
+  ): Promise<void> {
+    const { adapter, proposals: store } = this.options;
+    if (!store) throw new StudioMateError('INTERNAL', 'No proposal store');
     const requestId = String(input.requestId);
     const fingerprint = fingerprintOf(operation, input);
     const signal = AbortSignal.timeout(this.options.timeoutMs ?? 5_000);
+
+    // Checked first so a proposal is never created for a change Live would reject.
+    if (!(await adapter.getCapabilities(signal)).canWrite) {
+      throw new StudioMateError(
+        'PERMISSION_DENIED',
+        'StudioMate is not paired with Live. Ask the user to pair it in StudioMate Desktop.',
+      );
+    }
     const baseState = JSON.stringify([
-      await this.options.adapter.getLiveSet(signal),
-      await this.options.adapter.getTransport(signal),
+      await adapter.identity(signal),
+      await adapter.getLiveSet(signal),
+      await adapter.getTransport(signal),
     ]);
 
-    const proposal = store?.get(requestId);
+    const proposal = store.get(requestId);
     if (proposal && proposal.fingerprint !== fingerprint) {
       throw new StudioMateError('CONFLICT', 'requestId was already used for a different change');
     }
     if (proposal && proposal.baseState !== baseState) {
-      store?.remove(requestId);
+      store.remove(requestId);
       throw new StudioMateError('CONFLICT', 'The set changed since the proposal. Propose again.');
     }
     if (proposal?.approved) {
-      store?.remove(requestId);
+      store.remove(requestId);
       return;
     }
-    store?.save({
-      requestId,
-      operation,
-      input,
-      fingerprint,
-      baseState,
-      createdAt: proposal?.createdAt ?? Date.now(),
-      approved: false,
-    });
+    if (!proposal && this.options.singlePendingProposal && store.list().length > 0) {
+      throw new StudioMateError('CONFLICT', 'Another change is waiting for the user. Try later.');
+    }
+    if (!proposal) {
+      const now = this.options.now?.() ?? Date.now();
+      store.save({
+        requestId,
+        operation,
+        input,
+        preview: await previewChange(operation, input, adapter, signal),
+        fingerprint,
+        baseState,
+        createdAt: now,
+        expiresAt: now + PROPOSAL_LIFETIME_MS,
+        approved: false,
+      });
+    }
     throw new StudioMateError(
       'APPROVAL_REQUIRED',
-      `Nothing was changed. Ask the user to run "studiomate approvals approve ${requestId}" in their terminal, then repeat this exact call.`,
+      this.options.approvalHint ??
+        `Nothing was changed. Ask the user to run "studiomate approvals approve ${requestId}" in their terminal, then repeat this exact call.`,
     );
   }
 
@@ -208,7 +281,14 @@ export class Executor {
       input: unknown,
       context: HandlerContext,
     ) => Promise<unknown>;
-    const work = handler(input, { adapter: this.options.adapter, mode: this.mode, signal });
+    const context = {
+      adapter: this.options.adapter,
+      mode: this.options.policy ? this.policy().profile : this.mode,
+      policy: this.policy(),
+      allowLiveWrites: this.options.allowLiveWrites ?? false,
+      signal,
+    };
+    const work = handler(input, context);
 
     let onAbort = (): void => undefined;
     const aborted = new Promise<never>((_resolve, reject) => {

@@ -6,6 +6,8 @@ import {
   findUserLibrary,
   inspectInstall,
   install,
+  installedWithWrites,
+  listBackups,
   planInstall,
   restoreLatestBackup,
   tokenPath,
@@ -25,6 +27,31 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 describe('Remote Script installer', () => {
+  it('installs read-only by default and adds writes only when asked', async () => {
+    await install(target);
+    expect(await readdir(destinationOf(target))).not.toContain('writer.py');
+    expect(await installedWithWrites(target)).toBe(false);
+
+    await install({ ...target, withWrites: true });
+    expect(await readdir(destinationOf(target))).toContain('writer.py');
+    expect(await inspectInstall(target)).toBe('installed'); // keeps the installed flavor
+
+    await install({ ...target, withWrites: false }); // back to read-only, with a backup
+    expect(await installedWithWrites(target)).toBe(false);
+    expect((await readdir(join(target.stateDir, 'backups'))).length).toBe(2);
+
+    // The first copy (read-only) can be brought back by name, not just the latest one.
+    const [first] = await listBackups(target);
+    expect(first).toMatchObject({ withWrites: false, version: expect.any(String) as string });
+    await uninstall(target);
+    expect(await restoreLatestBackup(target, first?.name)).toBe(first?.name);
+    expect(await installedWithWrites(target)).toBe(false);
+    await uninstall(target);
+    await expect(restoreLatestBackup(target, 'no-such-backup')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
   it('plans without writing anything', async () => {
     expect((await planInstall(target)).state).toBe('absent');
     await expect(readdir(root)).resolves.toEqual([]);

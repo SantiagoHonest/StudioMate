@@ -2,9 +2,16 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { AbletonLiveAdapter } from '@studiomate/ableton';
+import { AbletonLiveAdapter, stateDir } from '@studiomate/ableton';
 import { OPERATIONS } from '@studiomate/contracts';
-import { Executor, parseRuntimeOptions, type RuntimeOptions } from '@studiomate/core';
+import {
+  Executor,
+  openFileJournal,
+  parseRuntimeOptions,
+  ProposalStore,
+  type ExecutorOptions,
+  type RuntimeOptions,
+} from '@studiomate/core';
 import { SimulatedAbletonAdapter } from '@studiomate/simulator';
 import { doctor, runAbletonCommand } from './ableton-commands.js';
 import { runApprovalCommand } from './approval-commands.js';
@@ -18,9 +25,11 @@ const USAGE = `StudioMate CLI (no AI involved)
   studiomate doctor
   studiomate ableton inspect|status|probe
   studiomate ableton install|uninstall|restore [--confirm] [--purge] [--user-library <path>]
+                  install [--read-only (default) | --with-writes]   restore [--backup <name>]
   studiomate approvals list|approve <id>|reject <id>
 
-Options: --mode read-only|creative  --edition lite|intro|standard|suite (simulator only)
+Options: --mode read-only|assisted|creative  --edition lite|intro|standard|suite (simulator only)
+Real Live: read-only here; changes are approved in StudioMate Desktop.
 Simulator state lives in memory: each command starts from a fresh set.`;
 
 async function main(): Promise<void> {
@@ -33,6 +42,9 @@ async function main(): Promise<void> {
       'user-library': { type: 'string' },
       confirm: { type: 'boolean', default: false },
       purge: { type: 'boolean', default: false },
+      'with-writes': { type: 'boolean' },
+      'read-only': { type: 'boolean' },
+      backup: { type: 'string' },
     },
   });
   const [command, target, json] = positionals;
@@ -43,6 +55,8 @@ async function main(): Promise<void> {
       userLibrary: values['user-library'],
       confirm: values.confirm,
       purge: values.purge,
+      withWrites: values['with-writes'] ? true : values['read-only'] ? false : undefined,
+      backup: values.backup,
     });
   }
   if (command === 'approvals') return runApprovalCommand(target ?? '', json);
@@ -70,12 +84,15 @@ async function main(): Promise<void> {
 
 async function runSteps(steps: Step[], options: RuntimeOptions): Promise<void> {
   const { adapter: adapterName, mode, edition } = options;
-  if (mode === 'assisted') {
-    throw new Error('Assisted mode needs a running server; use creative or read-only here');
-  }
   const ableton = adapterName === 'ableton' ? new AbletonLiveAdapter() : undefined;
   const adapter = ableton ?? new SimulatedAbletonAdapter({ edition });
-  const executor = new Executor({ adapter, mode });
+  const executorOptions: ExecutorOptions = { adapter, mode };
+  if (mode === 'assisted') {
+    // Proposals and applied ids live on disk: propose, approve and apply are separate commands.
+    executorOptions.proposals = new ProposalStore(stateDir());
+    executorOptions.journal = openFileJournal(stateDir());
+  }
+  const executor = new Executor(executorOptions);
 
   try {
     for (const { operation, args } of steps) {

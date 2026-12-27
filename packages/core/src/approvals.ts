@@ -1,25 +1,84 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const LIFETIME_MS = 10 * 60_000;
+export const PROPOSAL_LIFETIME_MS = 10 * 60_000;
+
+/** One value the change modifies, for the person to compare. */
+export interface ChangePreview {
+  field: string;
+  before: string | number | null;
+  after: string | number | null;
+}
 
 export interface Proposal {
   requestId: string;
   operation: string;
   /** Exactly what will be applied, for the person to review. */
   input: Record<string, unknown>;
+  preview: ChangePreview[];
   fingerprint: string;
-  /** State of the set when proposed; applying requires it to be unchanged. */
+  /** Set identity and state when proposed; applying requires both to be unchanged. */
   baseState: string;
   createdAt: number;
+  expiresAt: number;
   approved: boolean;
+}
+
+/** Where proposals wait for a person. Nothing a model sends can set `approved`. */
+export interface ProposalRepository {
+  get(requestId: string): Proposal | undefined;
+  list(): Proposal[];
+  save(proposal: Proposal): void;
+  approve(requestId: string): boolean;
+  remove(requestId: string): void;
+  clear(): void;
+}
+
+const isValidId = (requestId: string): boolean => /^[A-Za-z0-9_-]{8,128}$/.test(requestId);
+
+/** Kept in the memory of a trusted process (StudioMate Desktop). Entries are frozen. */
+export class MemoryProposalStore implements ProposalRepository {
+  private readonly proposals = new Map<string, Readonly<Proposal>>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  get(requestId: string): Proposal | undefined {
+    const proposal = this.proposals.get(requestId);
+    if (proposal && this.now() <= proposal.expiresAt) return proposal;
+    this.proposals.delete(requestId);
+    return undefined;
+  }
+
+  list(): Proposal[] {
+    return [...this.proposals.keys()].flatMap((id) => this.get(id) ?? []);
+  }
+
+  save(proposal: Proposal): void {
+    if (!isValidId(proposal.requestId)) throw new Error('Invalid proposal id');
+    this.proposals.set(proposal.requestId, deepFreeze(structuredClone(proposal)));
+  }
+
+  approve(requestId: string): boolean {
+    const proposal = this.get(requestId);
+    if (!proposal) return false;
+    this.save({ ...proposal, approved: true });
+    return true;
+  }
+
+  remove(requestId: string): void {
+    this.proposals.delete(requestId);
+  }
+
+  clear(): void {
+    this.proposals.clear();
+  }
 }
 
 /**
  * Proposals shared between the server (which creates them) and the CLI (where a person
- * approves them). Nothing a model sends through MCP can set `approved`.
+ * approves them). Only for the simulator: any process of the user can edit these files.
  */
-export class ProposalStore {
+export class ProposalStore implements ProposalRepository {
   private readonly directory: string;
 
   constructor(
@@ -37,7 +96,7 @@ export class ProposalStore {
     } catch {
       return undefined;
     }
-    if (this.now() - proposal.createdAt <= LIFETIME_MS) return proposal;
+    if (this.now() <= proposal.expiresAt) return proposal;
     this.remove(requestId);
     return undefined;
   }
@@ -63,9 +122,21 @@ export class ProposalStore {
     rmSync(this.path(requestId), { force: true });
   }
 
+  clear(): void {
+    for (const proposal of this.list()) this.remove(proposal.requestId);
+  }
+
   private path(requestId: string): string {
     // Ids are validated by the operation schema; this guards direct CLI input.
-    if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId)) throw new Error('Invalid proposal id');
+    if (!isValidId(requestId)) throw new Error('Invalid proposal id');
     return join(this.directory, `${requestId}.json`);
   }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
 }

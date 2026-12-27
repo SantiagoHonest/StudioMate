@@ -4,6 +4,7 @@ It exercises transport and parsing. It says nothing about how Ableton Live behav
 """
 
 import os
+import signal
 import sys
 import time
 import types
@@ -38,8 +39,41 @@ def folder(name, children=()):
     )
 
 
+class Slot(Obj):
+    def create_clip(self, length):
+        if self.has_clip:
+            raise RuntimeError("slot is not empty")  # Live refuses too
+        self.clip = MidiClip(name="", length=length, is_midi_clip=True)
+        self.has_clip = True
+
+
 def slot(clip=None):
-    return Obj(has_clip=clip is not None, clip=clip)
+    return Slot(has_clip=clip is not None, clip=clip)
+
+
+class Song(Obj):
+    """Only the mutators StudioMate is allowed to use exist here."""
+
+    next_ptr = 40960
+    undo_steps = 0
+
+    def begin_undo_step(self):
+        self.undo_steps += 1
+
+    def end_undo_step(self):
+        pass
+
+    def create_midi_track(self, index):
+        Song.next_ptr += 4096
+        track = Obj(
+            _live_ptr=Song.next_ptr,
+            name="%d-MIDI" % (index + 1),
+            has_midi_input=True,
+            is_foldable=False,
+            devices=[],
+            clip_slots=[slot() for _ in self.scenes],
+        )
+        self.tracks.insert(index, track)
 
 
 def build_song():
@@ -61,7 +95,10 @@ def build_song():
         clip_slots=[slot(), slot()],
     )
     chain = Obj(name="Chain", devices=[device("Echo", 2)])
-    return Obj(
+    return Song(
+        _live_ptr=36864,
+        record_mode=False,
+        session_record=False,
         master_track=Obj(
             _live_ptr=12288,
             name="Main",
@@ -72,7 +109,7 @@ def build_song():
         signature_denominator=4,
         is_playing=True,
         tracks=[keys, voice],
-        scenes=[Obj(name="Verse"), Obj(name="")],
+        scenes=[Obj(_live_ptr=24576, name="Verse"), Obj(_live_ptr=28672, name="")],
         return_tracks=[
             Obj(_live_ptr=16384, name="A-Reverb", devices=[]),
             Obj(_live_ptr=20480, name="B-Delay", devices=[]),
@@ -99,6 +136,11 @@ class ControlSurface(object):
     def log_message(self, message):
         sys.stderr.write(message + "\n")
 
+    def show_message(self, message):
+        # Stands for the person reading Live's status bar: kept apart from the log on purpose.
+        with open(os.environ["FAKE_STATUS_BAR"], "a") as handle:
+            handle.write(message + "\n")
+
     def update_display(self):
         pass
 
@@ -113,9 +155,20 @@ sys.modules["_Framework.ControlSurface"] = module
 sys.path.insert(0, SOURCE)
 sys.dont_write_bytecode = True
 
+if "--read-only" in sys.argv:
+    sys.modules["StudioMateProbe.writer"] = None  # what a read-only installation looks like
+
 import StudioMateProbe  # noqa: E402
 
 script = StudioMateProbe.create_instance(None)
+
+
+def toggle_playing(*_):
+    """Stands for the person pressing Play or Stop."""
+    script.song().is_playing = not script.song().is_playing
+
+
+signal.signal(signal.SIGUSR1, toggle_playing)
 if "--swap-instances" in sys.argv:
     # Same order as Live when the script is moved to another Control Surface row.
     replacement = StudioMateProbe.create_instance(None)

@@ -67,7 +67,6 @@ describe('MCP server over stdio', () => {
     [['--adapter', 'simulator', '--mode', 'root']],
     [['--adapter', 'simulator', '--unknown-flag']],
     [['--adapter', 'ableton', '--mode', 'creative']],
-    [['--adapter', 'ableton', '--mode', 'assisted']],
     [['--adapter', 'ableton', '--edition', 'suite']],
   ])('refuses to start with %j', async (args) => {
     await expect(run(process.execPath, [SERVER, ...args])).rejects.toMatchObject({ code: 1 });

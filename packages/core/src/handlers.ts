@@ -2,16 +2,19 @@ import {
   OPERATIONS,
   type AbletonAdapter,
   type OperationName,
-  type PermissionMode,
   type TrackSummary,
 } from '@studiomate/contracts';
 import type * as z from 'zod/v4';
-import { isAllowed } from './permissions.js';
+import { decide, type Policy } from './policy.js';
+import { beatsPerBar } from './preview.js';
 import { sanitizeName } from './sanitize.js';
 
 export interface HandlerContext {
   adapter: AbletonAdapter;
-  mode: PermissionMode;
+  /** Mode (CLI, MCP) or profile (StudioMate Desktop), for display. */
+  mode: string;
+  policy: Policy;
+  allowLiveWrites: boolean;
   signal: AbortSignal;
 }
 
@@ -62,11 +65,13 @@ export const handlers: Handlers = {
     };
   },
 
-  async get_capabilities(_input, { adapter, mode, signal }) {
-    const operations = Object.entries(OPERATIONS).map(([name, { effect }]) => ({
-      name,
-      allowed: isAllowed(mode, effect),
-    }));
+  async get_capabilities(_input, { adapter, mode, policy, allowLiveWrites, signal }) {
+    const target = adapter.info.kind;
+    const operations = Object.entries(OPERATIONS).map(([name, { effect }]) => {
+      const rule = decide(policy, { operation: name as OperationName, target }).rule;
+      const reachable = effect === 'read' || target === 'simulator' || allowLiveWrites;
+      return { name, allowed: reachable && rule !== 'block', needsApproval: rule === 'ask' };
+    });
     return { ...(await adapter.getCapabilities(signal)), permissionMode: mode, operations };
   },
 
@@ -111,14 +116,25 @@ export const handlers: Handlers = {
 
   get_transport_state: (_input, { adapter, signal }) => adapter.getTransport(signal),
 
-  async create_midi_track({ name }, { adapter, signal }) {
-    return safeTrack(await adapter.createMidiTrack(name, signal));
+  async create_midi_track({ name, requestId }, { adapter, signal }) {
+    return safeTrack(await adapter.createMidiTrack(name, signal, requestId));
   },
 
-  async create_empty_midi_clip({ trackId, slotIndex, lengthBeats, name }, { adapter, signal }) {
-    const clip = await adapter.createMidiClip({ trackId, slotIndex, lengthBeats, name }, signal);
-    return safeName(clip);
+  async create_empty_midi_clip(
+    { trackId, slotIndex, lengthBars, name, requestId },
+    { adapter, signal },
+  ) {
+    // Bars are what a musician means; Live measures clips in beats of the current signature.
+    const { numerator, denominator } = (await adapter.getTransport(signal)).timeSignature;
+    const lengthBeats = lengthBars * beatsPerBar(numerator, denominator);
+    const clip = await adapter.createMidiClip(
+      { trackId, slotIndex, lengthBeats, name },
+      signal,
+      requestId,
+    );
+    return { ...safeName(clip), lengthBars };
   },
 
-  set_tempo: ({ tempo }, { adapter, signal }) => adapter.setTempo(tempo, signal),
+  set_tempo: ({ tempo, requestId }, { adapter, signal }) =>
+    adapter.setTempo(tempo, signal, requestId),
 };
