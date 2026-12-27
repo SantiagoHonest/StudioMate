@@ -31,6 +31,9 @@
 
 La prueba larga incluyó una pausa de 70 s (supera el cierre por inactividad de 60 s) sin errores.
 La subida final de CPU **no tiene causa determinada**: no hay medida sin script en ese tramo.
+El propietario no oyó cortes ni chasquidos en los 15 min. Trabajaba a la vez en otro proyecto en
+el mismo equipo, lo que puede haber influido en la CPU (sin comprobar).
+
 La CPU en reposo de ~48 % no la produce el script; antes de reiniciar Live era ~5 %.
 
 ## Evaluación de optimizaciones
