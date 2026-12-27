@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "studiomate-live": {
+      "command": "node",
+      "args": ["packages/mcp-server/dist/main.js", "--adapter", "ableton"]
+    },
+    "studiomate-sim": {
+      "command": "node",
+      "args": ["packages/mcp-server/dist/main.js", "--adapter", "simulator"]
+    }
+  }
+}

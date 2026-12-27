@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.pnpm-store/
+*.tsbuildinfo
+coverage/
+.DS_Store
+
+# Private user data: never version
+*.local.json
+.env
+.env.*
+/profiles/
+/data/
+*.log
+*.sqlite
+*.db
+.claude/settings.local.json

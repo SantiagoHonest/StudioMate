@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+
+# Keep the package store inside the project: no writes to user-wide locations.
+storeDir: .pnpm-store
+
+# Supply-chain guards (see docs/security/SUPPLY_CHAIN.md).
+minimumReleaseAge: 10080 # minutes (7 days)
+strictDepBuilds: true
+savePrefix: ''

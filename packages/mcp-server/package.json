@@ -1,0 +1,22 @@
+{
+  "name": "@studiomate/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "studiomate-mcp": "./dist/main.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@studiomate/ableton": "workspace:*",
+    "@studiomate/contracts": "workspace:*",
+    "@studiomate/core": "workspace:*",
+    "@studiomate/simulator": "workspace:*"
+  }
+}

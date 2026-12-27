@@ -1,0 +1,83 @@
+import { appendFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  destinationOf,
+  findUserLibrary,
+  inspectInstall,
+  install,
+  planInstall,
+  restoreLatestBackup,
+  tokenPath,
+  purgeState,
+  uninstall,
+  type InstallTarget,
+} from '@studiomate/ableton';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+let root: string;
+let target: InstallTarget;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'sm-'));
+  target = { userLibrary: join(root, 'User Library'), stateDir: join(root, 'state') };
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+describe('Remote Script installer', () => {
+  it('plans without writing anything', async () => {
+    expect((await planInstall(target)).state).toBe('absent');
+    await expect(readdir(root)).resolves.toEqual([]);
+  });
+
+  it('installs, verifies, uninstalls and restores', async () => {
+    await install(target);
+    expect(await inspectInstall(target)).toBe('installed');
+    expect((await stat(tokenPath(target.stateDir))).mode & 0o777).toBe(0o600);
+
+    const backup = await uninstall(target);
+    expect(backup).toContain('backups');
+    expect(await inspectInstall(target)).toBe('absent');
+
+    await restoreLatestBackup(target);
+    expect(await inspectInstall(target)).toBe('installed');
+  });
+
+  it('restricts the token and can remove every trace', async () => {
+    await mkdir(target.stateDir, { recursive: true, mode: 0o755 });
+    await writeFile(tokenPath(target.stateDir), 'a'.repeat(64), { mode: 0o644 });
+    await install(target);
+    expect((await stat(target.stateDir)).mode & 0o777).toBe(0o700);
+    expect((await stat(tokenPath(target.stateDir))).mode & 0o777).toBe(0o600);
+
+    await uninstall(target);
+    await purgeState(target);
+    await expect(stat(target.stateDir)).rejects.toThrow();
+  });
+
+  it('backs up a locally modified script before replacing it', async () => {
+    await install(target);
+    await appendFile(join(destinationOf(target), 'reader.py'), '# local change\n');
+    expect(await inspectInstall(target)).toBe('modified');
+    await install(target);
+    expect(await readdir(join(target.stateDir, 'backups'))).toHaveLength(1);
+  });
+
+  it('never touches a folder it did not create', async () => {
+    await mkdir(destinationOf(target), { recursive: true });
+    await writeFile(join(destinationOf(target), '__init__.py'), 'third party');
+    expect(await inspectInstall(target)).toBe('foreign');
+    await expect(install(target)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(uninstall(target)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('reads the User Library location from Live settings', async () => {
+    const preferences = join(root, 'Library', 'Preferences', 'Ableton', 'Live 12.4');
+    await mkdir(preferences, { recursive: true });
+    await writeFile(
+      join(preferences, 'Library.cfg'),
+      '<UserLibrary><ProjectName Value="My Lib" /><ProjectPath Value="/Volumes/Audio" /></UserLibrary>',
+    );
+    expect(await findUserLibrary(root)).toBe('/Volumes/Audio/My Lib');
+  });
+});

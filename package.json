@@ -1,0 +1,36 @@
+{
+  "name": "studiomate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first, provider-independent music production assistant for Ableton Live",
+  "license": "UNLICENSED",
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=22.12 <25"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tests/tsconfig.json",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "tsc -b && vitest run tests/unit",
+    "test:integration": "tsc -b && vitest run tests/integration tests/live-bridge",
+    "test:security": "tsc -b && vitest run tests/security",
+    "verify": "tsc -b && tsc -p tests/tsconfig.json && eslint . && prettier --check . && vitest run"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@studiomate/ableton": "workspace:*",
+    "@studiomate/contracts": "workspace:*",
+    "@studiomate/core": "workspace:*",
+    "@studiomate/simulator": "workspace:*",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "prettier": "3.9.6",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.1"
+  }
+}

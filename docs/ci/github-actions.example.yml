@@ -1,0 +1,17 @@
+# DISABLED EXAMPLE. It does nothing unless copied to .github/workflows/.
+# Local validation (`corepack pnpm run verify`) is the reference; CI is optional and needs no secrets.
+name: verify
+on: [workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      # Before enabling, pin each action to a full commit SHA.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm run verify
