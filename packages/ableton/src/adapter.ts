@@ -58,7 +58,15 @@ export class AbletonLiveAdapter implements AbletonAdapter {
   async getLiveSet(signal: AbortSignal): Promise<LiveSetSummary> {
     const { trackCount, sceneCount, returnTrackCount, sceneNames, returnTracks } =
       await this.overview(signal);
-    return { trackCount, sceneCount, returnTrackCount, sceneNames, returnTracks };
+    return {
+      trackCount,
+      sceneCount,
+      returnTrackCount,
+      sceneNames,
+      // The script lists the master right after the return tracks.
+      returnTracks: returnTracks.slice(0, returnTrackCount),
+      masterTrack: returnTracks[returnTrackCount] ?? null,
+    };
   }
 
   async getTransport(signal: AbortSignal): Promise<TransportState> {

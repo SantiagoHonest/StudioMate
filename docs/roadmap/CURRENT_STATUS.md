@@ -8,15 +8,27 @@
 - Dispositivos y parámetros de Reverb y Delay (en retornos).
 - Navegador: todas las categorías; 6 instrumentos, 18 efectos de audio, 12 MIDI, 0 plugins.
 - `set_tempo` rechazado en solo lectura.
+- Con un set de prueba: cambios manuales detectados (tempo 97, instrumentos), Drift + Auto Filter,
+  808 Core Kit (rack de 16 cadenas), parámetros y 4 notas MIDI.
+- `qwen3.5:9b` sobre la sesión real: correcto en estado, pistas, tempo y rechazo de escritura;
+  inventaba nombres de notas (corregido dando el nombre calculado y repetido con éxito).
+- Reconexión tras reiniciar Live, con Launchkey en la fila 1 y StudioMateProbe en la 2.
+- Con la canción sonando: transporte `isPlaying` detectado, cambio manual de `Frequency` de Auto
+  Filter (0,90 → 0,48), sin cortes audibles; el script no añade CPU medible (`PERFORMANCE.md`).
+- Reproducción de 15 min: 767 consultas sin errores (`docs/testing/READ_PHASE_REPORT.md`).
+- Al deseleccionar el script, el socket desaparece y la CLI responde `DISCONNECTED`.
+- Corregido: al cambiar el script de fila quedaba sin escuchar; ahora reintenta cada 2 s (probado
+  con el Live falso; el cambio de fila no se ha repetido en Live).
 
 ## Verificado solo con simulador o Live falso
 
-- 83 pruebas; `assisted`, diario, instalador; `qwen3.5:9b` y `gemma4:12b` sobre el simulador.
+- 84 pruebas; `assisted`, diario, instalador; `qwen3.5:9b` y `gemma4:12b` sobre el simulador.
 
 ## Pendiente en Ableton real
 
-Instrumentos en pistas y sus parámetros, racks, clips y notas MIDI, transporte reproduciendo,
-cambios manuales, reconexión y reinicio de Live, audio, consumo sin el script, Ollama.
+Sets grandes, sesiones de horas y texto de los parámetros tal como lo muestra Live (hoy solo el
+valor interno).
+
 No probados: Claude Code, Claude Desktop, Codex.
 
 ## Aviso de configuración

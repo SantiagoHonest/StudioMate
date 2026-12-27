@@ -76,6 +76,7 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
       returnTrackCount: 0,
       sceneNames: Array.from({ length: this.sceneCount }, () => ''),
       returnTracks: [],
+      masterTrack: null,
     }));
   }
 

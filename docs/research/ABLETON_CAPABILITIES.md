@@ -56,11 +56,12 @@ Fecha de consulta: 2026-12-27.
   (valores internos, no el texto que muestra Live).
 - El navegador expone todas las categorías consultadas; `plugins` devolvió 0 elementos.
 
+## Audio durante la reproducción
+
+Con un set pequeño no se oyeron cortes ni hubo aumento medible de CPU
+([rendimiento](../testing/PERFORMANCE.md)). Sin comprobar en sets grandes.
+
 ## Hipótesis por comprobar en hardware
-
-Con [StudioMateProbe](../testing/ABLETON_PROBE.md):
-
-4. Efecto sobre el audio durante la reproducción.
 
 Para la fase de escritura:
 
@@ -71,5 +72,4 @@ Para la fase de escritura:
 
 - Ruta y nombre del proyecto: no se leen (privacidad y sin API verificada); hay un `sessionId` por
   carga del script.
-- Dispositivos de retornos y máster: no se enumeran todavía.
-- Automatizaciones, notas de clips, Arrangement: fuera de esta fase.
+- Automatizaciones y Arrangement: fuera de esta fase.

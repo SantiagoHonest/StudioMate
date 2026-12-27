@@ -6,8 +6,8 @@ Consulta: 2026-12-27.
 
 | Cliente | Documentado | Probado con simulador | Probado con Ableton real |
 | --- | --- | --- | --- |
-| Cliente programático (SDK MCP, protocolo 2025-11-25) | Sí | **Sí** | No (sí con Live falso) |
-| Ollama 0.40.25 + `qwen3.5:9b` (script propio) | Sí | **Sí** | No |
+| Cliente programático (SDK MCP, protocolo 2025-11-25) | Sí | **Sí** | **Sí** (MCP, solo lectura) |
+| Ollama 0.40.25 + `qwen3.5:9b` (script propio) | Sí | **Sí** | **Sí** |
 | Ollama 0.40.25 + `gemma4:12b` (script propio) | Sí | **Sí** | No |
 | ollmcp, Goose | Sí | No | No |
 | Claude Code | Sí | No | No |
@@ -29,6 +29,13 @@ el 2026-12-27 en este equipo. Una sola ejecución: no es una medida de fiabilida
 Memoria del modelo cargado: 8,0 GB y 8,3 GB (según `ollama ps`, en GPU). En 16 GB queda poco
 margen con Live abierto; no se ha medido con Live en marcha. qwen inventó un `requestId` trivial
 (`abc123def456`): riesgo de colisión a vigilar antes de habilitar escrituras.
+
+### Sobre la sesión real (Live 12.4.17 Lite)
+
+Cinco preguntas, 6–28 s cada una. Memoria libre del sistema: 63 % antes, 19 % con el modelo
+cargado. Errores observados: nombres de notas inventados (corregido), `Main` listado como
+retorno (corregido) e «Drift» enumerado bajo «efectos» (aunque indicado como instrumento).
+Lección: dar al modelo los datos ya interpretados.
 
 ## Clientes MCP para Ollama (gratuitos, no instalados)
 

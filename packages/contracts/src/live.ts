@@ -50,8 +50,9 @@ export interface LiveSetSummary {
   sceneCount: number;
   returnTrackCount: number;
   sceneNames: string[];
-  /** Return tracks and master; their ids work with get_track_details. */
+  /** Ids of return tracks and master work with get_track_details. */
   returnTracks: { id: string; name: string }[];
+  masterTrack: { id: string; name: string } | null;
 }
 
 export interface TrackSummary {

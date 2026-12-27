@@ -100,7 +100,10 @@ describe('reading through the bridge (fake Live)', () => {
 
   it('reads returns, master, rack contents, MIDI notes and the browser', async () => {
     expect(await executor.execute('get_live_set', {})).toMatchObject({
-      data: { returnTracks: [{ name: 'A-Reverb' }, { name: 'B-Delay' }, { name: 'Main' }] },
+      data: {
+        returnTracks: [{ name: 'A-Reverb' }, { name: 'B-Delay' }],
+        masterTrack: { name: 'Main' },
+      },
     });
     expect(await executor.execute('get_track_details', { trackId: 'live-4000' })).toMatchObject({
       data: { type: 'return', name: 'A-Reverb' },
@@ -110,7 +113,7 @@ describe('reading through the bridge (fake Live)', () => {
     });
     expect(
       await executor.execute('get_clip_notes', { trackId: 'live-1000', slotIndex: 0 }),
-    ).toMatchObject({ data: { total: 1, notes: [{ pitch: 60, velocity: 100 }] } });
+    ).toMatchObject({ data: { total: 1, notes: [{ name: 'C3', pitch: 60, velocity: 100 }] } });
     expect(
       await executor.execute('browse_library', { category: 'instruments', path: [0] }),
     ).toMatchObject({ data: { total: 1, items: [{ name: 'Pad', isLoadable: true }] } });

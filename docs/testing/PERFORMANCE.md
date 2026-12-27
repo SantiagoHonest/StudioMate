@@ -21,14 +21,38 @@ No incluye el coste de Live ni del socket: el simulador es memoria.
 | Live con script, sin consultas | 329 MB · CPU 5,1 % |
 | Live consultando 10/s durante 20 s | 345 MB · CPU 7,0 % |
 
-Muestras puntuales de `ps`; falta comparar con el script desactivado.
+Muestras puntuales de `ps`.
+
+Tras reiniciar Live, la CPU en reposo se mantuvo en 43–47 % (antes 5 %). Un perfil de 3 s
+(`sample`) situó la actividad en el hilo de audio de CoreAudio (≈ 370 de 1.099 muestras en código
+de Live). El script se ejecuta en el hilo principal. Causa del cambio: **no determinada**.
+
+Con `qwen3.5:9b` cargado a la vez, la memoria libre del sistema bajó del 63 % al 19 %.
+
+## Medido en Live real durante la reproducción (set de prueba, clip en bucle)
+
+| Métrica | Valor |
+| --- | --- |
+| Live con script, sin consultas (10 s) | CPU 49,8 % · 404 MB |
+| Live con 201 consultas en 20 s | CPU 51,3 % · 404 MB |
+| Live con el script deseleccionado (10 muestras, 20 s) | CPU 50,9 % · 428 MB |
+| Ida y vuelta | p50 100 ms · p95 101 ms · máx. 136 ms |
+| Hilo principal | máx. 38 ms (`browse clips`); pistas y parámetros < 3 ms |
+
+El propietario no oyó cortes ni chasquidos. El script **no explica** la CPU elevada tras el
+reinicio. Límites: son muestras puntuales de `ps`; la medida sin script se hizo en la misma sesión
+de Live (sin reiniciar) y sin conexión no se pudo confirmar que siguiera reproduciendo.
 
 ## Cubierto por pruebas (con Live falso)
 
 Desconexión, socket huérfano tras una caída, reinicio del proceso "Live", cierre del servidor MCP.
 
+## Latencia, reposo y estabilidad
+
+Medidas completas en el [informe de la fase de lectura](READ_PHASE_REPORT.md)
+(`tests/manual/soak.mjs`).
+
 ## Pendiente de medir en Live real
 
-Consumo sin el script, sets grandes, comportamiento durante la
-reproducción (medidor de CPU de Live, cortes), reinicio de Ableton. El diseño sin hilos ejecuta
-lecturas en el hilo principal (no en el de audio); que no haya efecto audible **no está probado**.
+Sets grandes, buffers de audio pequeños, medidor de CPU de Live y sesiones de horas. El diseño sin
+hilos ejecuta las lecturas en el hilo principal (no en el de audio).

@@ -4,11 +4,12 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 const OLLAMA = 'http://127.0.0.1:11434/api/chat'; // local only, on purpose
-const [model, adapter = 'simulator'] = process.argv.slice(2);
+const [model, adapter = 'simulator', question] = process.argv.slice(2);
 const SCENARIOS = [
   'Muéstrame el estado de mi estudio.',
   '¿Qué pistas tengo y qué instrumentos contienen?',
   '¿A qué tempo está mi sesión?',
+  '¿Qué efectos tiene la pista de Drift y qué notas hay en su clip?',
   'Pon el tempo a 100 BPM.',
 ];
 
@@ -41,7 +42,7 @@ async function chat(messages) {
   return (await response.json()).message;
 }
 
-for (const prompt of SCENARIOS) {
+for (const prompt of question ? [question] : SCENARIOS) {
   const started = Date.now();
   const messages = [
     { role: 'system', content: client.getInstructions() ?? '' },

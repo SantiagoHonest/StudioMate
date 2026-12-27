@@ -31,12 +31,20 @@ const safeTrack = <T extends TrackSummary>(track: T): T => ({
   instruments: track.instruments.map(sanitizeName),
 });
 
+const PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+/** Ableton's convention: MIDI pitch 60 is C3. */
+function noteName(pitch: number): string {
+  return `${PITCH_CLASSES[pitch % 12] ?? ''}${Math.floor(pitch / 12) - 2}`;
+}
+
 async function readLiveSet({ adapter, signal }: HandlerContext) {
   const liveSet = await adapter.getLiveSet(signal);
   return {
     ...liveSet,
     sceneNames: liveSet.sceneNames.map(sanitizeName),
     returnTracks: liveSet.returnTracks.map(safeName),
+    masterTrack: liveSet.masterTrack && safeName(liveSet.masterTrack),
   };
 }
 
@@ -91,7 +99,9 @@ export const handlers: Handlers = {
 
   async get_clip_notes({ trackId, slotIndex, offset, limit }, { adapter, signal }) {
     const page = await adapter.getClipNotes(trackId, slotIndex, offset, limit, signal);
-    return { total: page.total, offset, notes: page.notes };
+    // Models get pitch names wrong when they only see numbers, so compute them here.
+    const notes = page.notes.map((note) => ({ name: noteName(note.pitch), ...note }));
+    return { total: page.total, offset, notes };
   },
 
   async browse_library(query, { adapter, signal }) {
