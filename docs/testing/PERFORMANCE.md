@@ -11,12 +11,24 @@
 
 No incluye el coste de Live ni del socket: el simulador es memoria.
 
+## Medido en Live 12.4.17 Lite (set casi vacío, parado; `tests/manual/live-verification.mjs`)
+
+| Métrica | Valor |
+| --- | --- |
+| Ida y vuelta por consulta | p50 100 ms · p95 101 ms · máx. 136 ms |
+| Hilo principal por consulta (estado, pistas, parámetros) | < 1 ms |
+| Navegador (primer nivel) | máx. 36 ms (`clips`), 18 ms (`samples`) |
+| Live con script, sin consultas | 329 MB · CPU 5,1 % |
+| Live consultando 10/s durante 20 s | 345 MB · CPU 7,0 % |
+
+Muestras puntuales de `ps`; falta comparar con el script desactivado.
+
 ## Cubierto por pruebas (con Live falso)
 
 Desconexión, socket huérfano tras una caída, reinicio del proceso "Live", cierre del servidor MCP.
 
 ## Pendiente de medir en Live real
 
-Latencia por consulta, CPU y memoria de Live con el script activo, comportamiento durante la
+Consumo sin el script, sets grandes, comportamiento durante la
 reproducción (medidor de CPU de Live, cortes), reinicio de Ableton. El diseño sin hilos ejecuta
 lecturas en el hilo principal (no en el de audio); que no haya efecto audible **no está probado**.

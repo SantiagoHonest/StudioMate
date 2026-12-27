@@ -1,26 +1,28 @@
 # Estado actual (2026-12-27)
 
-## Hecho y verificado
+## Verificado en Ableton real (Live 12.4.17 Lite, arm64, 2026-12-27)
 
-- `verify`: compilación, tipos, lint, formato y 83 pruebas en verde.
-- Puente de solo lectura probado de extremo a extremo (MCP y CLI → socket Unix → script real)
-  **contra un Live falso**, con el Python 3.9 del sistema.
-- `ableton inspect` e `install` en dry run contra la instalación real.
-- Modo `assisted` y diario persistente, contra el simulador.
-- Preguntas reales respondidas por `qwen3.5:9b` y `gemma4:12b` sobre el simulador.
+- StudioMateProbe carga y escucha; Python 3.11.6, socket Unix operativo.
+- CLI y MCP leen edición, versión, tempo, compás, transporte parado, 4 pistas, 8 escenas,
+  retornos A/B y máster.
+- Dispositivos y parámetros de Reverb y Delay (en retornos).
+- Navegador: todas las categorías; 6 instrumentos, 18 efectos de audio, 12 MIDI, 0 plugins.
+- `set_tempo` rechazado en solo lectura.
 
-- Instalación real verificada: 3 archivos idénticos al origen más el manifiesto; token `0600`.
-- Sonda ampliada (notas MIDI, retornos, máster, racks, navegador), probada con el Live falso.
+## Verificado solo con simulador o Live falso
 
-## No verificado
+- 83 pruebas; `assisted`, diario, instalador; `qwen3.5:9b` y `gemma4:12b` sobre el simulador.
 
-- Nada dentro de Ableton real: el script está **instalado** (2026-12-27) pero **aún sin activar**.
-- Claude Code, Claude Desktop, Codex, ollmcp y Goose.
-- Python 3.11 (el de Live), Windows, Node 22.
+## Pendiente en Ableton real
 
-## Siguiente paso (necesita al propietario)
+Instrumentos en pistas y sus parámetros, racks, clips y notas MIDI, transporte reproduciendo,
+cambios manuales, reconexión y reinicio de Live, audio, consumo sin el script, Ollama.
+No probados: Claude Code, Claude Desktop, Codex.
 
-Activar el script en Live: [prueba de Ableton](../testing/ABLETON_PROBE.md).
+## Aviso de configuración
+
+El script debe ir en una fila de Control Surface **libre**, con Entrada y Salida en `None`. En la
+primera activación sustituyó al script del Launchkey en la fila 1.
 
 ## Notas
 

@@ -47,14 +47,20 @@ Fecha de consulta: 2026-12-27.
 - El Python de Live no permite contar con paquetes de terceros ni conviene crear hilos que
   bloqueen; el script debe ser mínimo y solo de biblioteca estándar.
 
+## Confirmado en Live 12.4.17 Lite (2026-12-27)
+
+- Carga Remote Scripts de terceros desde la User Library.
+- Python 3.11.6; `AF_UNIX`, `hmac`, `json`, `uuid` funcionan.
+- `get_variant()` devuelve `Lite`; `_live_ptr` disponible.
+- Se leen pistas, escenas, retornos, máster, dispositivos de retornos y sus parámetros
+  (valores internos, no el texto que muestra Live).
+- El navegador expone todas las categorías consultadas; `plugins` devolvió 0 elementos.
+
 ## Hipótesis por comprobar en hardware
 
 Con [StudioMateProbe](../testing/ABLETON_PROBE.md):
 
-1. Live 12 Lite carga Remote Scripts de terceros.
-2. `AF_UNIX`, `hmac`, `json` y `uuid` funcionan en el Python de Live.
-3. Qué devuelven `get_variant()`, `_live_ptr`, `class_name`, los parámetros y el navegador.
-4. Latencia del ciclo del hilo principal y efecto sobre el audio.
+4. Efecto sobre el audio durante la reproducción.
 
 Para la fase de escritura:
 

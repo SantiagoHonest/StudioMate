@@ -16,8 +16,8 @@ let fake: ChildProcess;
 let adapter: AbletonLiveAdapter;
 let executor: Executor;
 
-async function startFakeLive() {
-  const child = spawn('python3', [fromRoot('tests/live-bridge/fake_live.py')], {
+async function startFakeLive(...flags: string[]) {
+  const child = spawn('python3', [fromRoot('tests/live-bridge/fake_live.py'), ...flags], {
     env: { ...process.env, STUDIOMATE_HOME: home },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -182,6 +182,14 @@ describe('clients, disconnection and restart', () => {
       { env: { ...process.env, ...env } },
     );
     expect(JSON.parse(stdout)).toMatchObject({ data: { tempo: 93.5 } });
+  });
+
+  it('recovers when Live replaces the script instance', async () => {
+    await stop(fake, 'SIGKILL');
+    fake = await startFakeLive('--swap-instances');
+    await expect
+      .poll(async () => (await executor.execute('get_transport_state', {})).ok, { timeout: 5_000 })
+      .toBe(true);
   });
 
   it('fails clearly without Live and recovers after a restart', async () => {

@@ -116,6 +116,11 @@ sys.dont_write_bytecode = True
 import StudioMateProbe  # noqa: E402
 
 script = StudioMateProbe.create_instance(None)
+if "--swap-instances" in sys.argv:
+    # Same order as Live when the script is moved to another Control Surface row.
+    replacement = StudioMateProbe.create_instance(None)
+    script.disconnect()
+    script = replacement
 print("ready", flush=True)
 try:
     while os.getppid() != 1:  # exit if the test runner goes away

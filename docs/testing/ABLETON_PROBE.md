@@ -21,7 +21,7 @@ Copia 3 archivos (más `.studiomate-manifest.json`, con sus hashes) a `~/Music/A
 1. Cierra Live y vuelve a abrirlo.
 2. **Live → Settings → Link, Tempo & MIDI**.
 3. En una fila de **Control Surface** con `None` (deja tu Launchkey como está), elige
-   **StudioMateProbe**. Input y Output en `None`.
+   **StudioMateProbe**. Input y Output en `None`. No elijas la fila que ya usa tu controlador.
 
 ## Comprobar
 
