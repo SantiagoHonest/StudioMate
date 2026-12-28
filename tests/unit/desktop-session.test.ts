@@ -13,6 +13,7 @@ import {
   type ChatProvider,
   type ToolCall,
 } from '@studiomate/desktop-host';
+import { sessionPlanSteps } from '@studiomate/core';
 import { DesktopLink } from '@studiomate/mcp-server';
 import { SimulatedAbletonAdapter } from '@studiomate/simulator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -412,8 +413,73 @@ describe('built-in assistant', () => {
     const turn = await send(new Assistant(session, directory, factory), 'Prepara la sesión');
     expect(turn.plans).toHaveLength(1);
     expect(session.getPlan(turn.plans[0] ?? '')).toMatchObject({ status: 'draft', ready: true });
-    expect(deltas.join('')).toBe('Hecho.');
+    // A valid plan ends the turn with a fixed line; the card speaks for it.
+    expect(deltas.join('')).toContain('He preparado un plan');
     expect(await tempo()).toBe(120);
+  });
+
+  it('prepares a session from flat values, which small models fill reliably', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const { factory, seen } = scripted([
+      [
+        call('prepare_session', {
+          tempo: 85,
+          tracks: 'Piano, Bajo, Pulso, Atmósfera',
+          clipBars: 8,
+          armTrack: 'piano',
+        }),
+      ],
+    ]);
+    const turn = await send(new Assistant(session, directory, factory), 'Prepara la sesión');
+    expect(seen[0]?.tools).toContain('prepare_session');
+    const plan = session.getPlan(turn.plans[0] ?? '');
+    expect(plan).toMatchObject({
+      ready: true,
+      goal: 'Sesión a 85 BPM: Piano, Bajo, Pulso, Atmósfera',
+    });
+    expect(plan.steps.map((step) => step.operation)).toEqual([
+      'set_tempo',
+      ...Array.from({ length: 4 }, () => ['create_midi_track', 'create_empty_midi_clip']).flat(),
+      'set_track_arm',
+    ]);
+    expect(await tempo()).toBe(120); // nothing changes before approval
+  });
+
+  it('refuses to arm a track that the session does not create', () => {
+    expect(() => sessionPlanSteps({ tracks: ['Piano'], armTrack: 'Bass' })).toThrow(
+      /one of the new/,
+    );
+  });
+
+  it('keeps one plan card per request when the model corrects its plan', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const broken = [
+      {
+        id: 'clip',
+        operation: 'create_empty_midi_clip',
+        args: { trackId: 'nope', slotIndex: 0, lengthBars: 8 },
+      },
+    ];
+    const fixed = [
+      { id: 'piano', operation: 'create_midi_track', args: { name: 'Piano' } },
+      {
+        id: 'clip',
+        operation: 'create_empty_midi_clip',
+        args: { trackId: '$ref:piano.trackId', slotIndex: 0, lengthBars: 8 },
+      },
+    ];
+    const { factory, seen } = scripted([
+      [call('propose_plan', { goal: 'Piano', steps: broken })],
+      [call('propose_plan', { goal: 'Piano', steps: fixed })],
+      [call('get_transport_state')],
+    ]);
+    const turn = await send(new Assistant(session, directory, factory), 'Pista de piano con clip');
+    expect(turn.plans).toHaveLength(1);
+    expect(session.getPlan(turn.plans[0] ?? '')).toMatchObject({ ready: true });
+    expect(session.listPlans().filter((plan) => plan.status === 'cancelled')).toHaveLength(1);
+    expect(seen).toHaveLength(2); // stopped once the plan was valid
   });
 
   it('shares less with remote providers and needs consent before costs', async () => {

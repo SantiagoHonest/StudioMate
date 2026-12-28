@@ -47,7 +47,9 @@ resultado (`verify.ts`) → registro.
 
 Cada operación de cambio se describe una vez en `core/src/write-specs.ts` (comprobación, vista
 previa y cambio genérico) y el script la ejecuta en `changes.py`. Un plan (`core/src/plans.ts`) es
-una lista de esos pasos con referencias entre ellos, validada y aprobada por huella.
+una lista de esos pasos con referencias entre ellos, validada y aprobada por huella. Los flujos
+deterministas (`core/src/workflows.ts`, p. ej. preparar una sesión) construyen esos pasos a partir
+de valores planos, para modelos pequeños.
 
 ## Decisiones
 

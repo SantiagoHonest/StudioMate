@@ -1,9 +1,10 @@
-import { OPERATIONS } from '@studiomate/contracts';
+import { OPERATIONS, sessionWorkflowSchema } from '@studiomate/contracts';
 import type { WriteOperation } from '@studiomate/core';
 import * as z from 'zod/v4';
 import type { ToolSpec } from './providers.js';
 
 export const PLAN_TOOL = 'propose_plan';
+export const SESSION_TOOL = 'prepare_session';
 
 interface JsonSchema {
   type?: string;
@@ -57,6 +58,16 @@ export function planToolSpec(writes: readonly WriteOperation[]): ToolSpec {
   };
 }
 
+/** Flat values for a new composition session; the core builds the plan from them. */
+export function sessionToolSpec(): ToolSpec {
+  return {
+    name: SESSION_TOOL,
+    description:
+      'Prepares a composition session as one plan the person approves: optional tempo, new MIDI tracks by name, an optional empty clip of N bars in scene 1 of each new track, and optionally one new track armed to play. Existing material is never changed.',
+    parameters: toolParameters(sessionWorkflowSchema),
+  };
+}
+
 /** One operation as a line, e.g. "create_empty_midi_clip(trackId, slotIndex: 0–…, lengthBars: 1–64, name?)". */
 export function signature(operation: WriteOperation): string {
   const schema = toolParameters(OPERATIONS[operation].input) as JsonSchema;
@@ -69,7 +80,8 @@ export function signature(operation: WriteOperation): string {
 
 function typeOf(property: JsonSchema): string {
   if (property.enum) return `: ${property.enum.join('|')}`;
-  if (property.anyOf) return `: ${property.anyOf.map((option) => typeOf(option).slice(2)).join(' or ')}`;
+  if (property.anyOf)
+    return `: ${property.anyOf.map((option) => typeOf(option).slice(2)).join(' or ')}`;
   if (property.type === 'integer' || property.type === 'number') return `: ${rangeOf(property)}`;
   if (property.type === 'boolean') return ': true|false';
   if (property.type === 'array' && property.items?.properties) {

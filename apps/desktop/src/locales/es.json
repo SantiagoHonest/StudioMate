@@ -230,7 +230,8 @@
     "get_song_position": "Leyó la posición",
     "browse_library": "Exploró la biblioteca",
     "search_library": "Buscó en la biblioteca",
-    "propose_plan": "Propuso un plan"
+    "propose_plan": "Propuso un plan",
+    "prepare_session": "Preparó un plan de sesión"
   },
   "errors": {
     "noHost": "Esta ventana no está dentro de StudioMate Desktop. Ábrela desde la app.",
