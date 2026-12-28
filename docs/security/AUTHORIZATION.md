@@ -1,6 +1,7 @@
 # Autorización de cambios en Live
 
-Estado: **implementado y probado con el simulador y el Live falso; sin probar en Ableton**. El script
+Estado: **implementado; emparejamiento y cambios aprobados probados en Ableton Live 12 Lite**.
+Bloqueo y revocación, solo con el simulador y el Live falso. El script
 instalado en Ableton sigue siendo el de solo lectura.
 
 ## Objetivo

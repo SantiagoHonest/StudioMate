@@ -28,15 +28,22 @@ Remote Script real, pero no dice nada de cómo se comporta Ableton.
 No probado: que la firma caducada (30 s) se rechace, ni un `create_midi_track` en una edición
 distinta de Lite.
 
+## Resultado en Ableton (Live 12.4.17 Lite, 2026-12-27)
+
+Set desechable, StudioMate Desktop compilada y `qwen3.5:9b` en el chat (perfil Asistido).
+
+| Paso | Resultado |
+| --- | --- |
+| Emparejar | ✔. Primera vez: el código se borraba casi enseguida. Corregido (se repinta cada segundo) y ✔ la segunda vez. `Log.txt` solo dice «applied a change» |
+| B: tempo 97 → 100 | ✔ propuesto por el chat, aceptado en la app |
+| C: pista MIDI | ✔ pista 5, las demás sin cambios |
+| D: clip vacío | 1.er intento ✘: CONFLICT al aceptar, sin cambios en Live (probablemente la ranura estaba ocupada; la propuesta no lo comprobaba). 2.º intento ✔: 2 compases en la escena 2, deshecho con ⌘Z |
+| Chat | Dijo que un clip de 4 tiempos eran 2 compases, se inventó una propuesta y no supo que la aceptación había fallado. Corregido: compases calculados en código, resultados de la app comunicados al modelo, comprobación previa de ranura y transporte |
+
 ## Pendiente en Ableton (necesita a la persona)
 
-1. Instalar el script con escritura sobre un **set desechable**. Procedimiento y restauración en
-   `docs/roadmap/CURRENT_STATUS.md`.
-2. Emparejar: comprobar que la palabra coincide y que el código **no** aparece en `Log.txt`.
-3. B: con Live parado, proponer y aceptar un tempo; comprobar el valor y deshacer con ⌘Z.
-4. C: proponer una pista MIDI y comprobar que las demás no cambian; ⌘Z. Opcional: llenar hasta 8
-   pistas y ver qué responde Live Lite a la novena.
-5. D: proponer un clip de 2 compases en una ranura vacía; ⌘Z.
-6. Bloquear con una propuesta pendiente. Quitar y volver a poner el script en Control Surface y
+1. Confirmar ⌘Z sobre el tempo y sobre una pista creada.
+2. Opcional: llenar hasta 8 pistas y ver qué responde Live Lite a la novena.
+3. Bloquear con una propuesta pendiente. Quitar y volver a poner el script en Control Surface y
    comprobar que la app pide emparejar de nuevo.
-7. Cambiar el tempo en Live entre la propuesta y la aprobación: debe dar conflicto.
+4. Cambiar el tempo en Live entre la propuesta y la aprobación: debe dar conflicto.

@@ -3,9 +3,9 @@
 Asistente local de producción musical para Ableton Live, independiente del proveedor de IA.
 Parte del ecosistema Sensorium Lab.
 
-> **Estado:** la lectura de Ableton Live 12 Lite está probada en Ableton real. La escritura
-> controlada (tempo, pista MIDI, clip vacío) y StudioMate Desktop están probados con el simulador
-> y un Live falso; **la escritura no está probada en Ableton**. Ver
+> **Estado:** lectura y escritura controlada (tempo, pista MIDI, clip vacío, cada cambio aprobado
+> en StudioMate Desktop) probadas en Ableton Live 12 Lite sobre un set desechable. Quedan pruebas
+> de bloqueo y conflictos en Live. Ver
 > [estado actual](docs/roadmap/CURRENT_STATUS.md).
 
 ## Requisitos

@@ -84,9 +84,15 @@ export const handlers: Handlers = {
 
   async get_track_details({ trackId }, { adapter, signal }) {
     const track = await adapter.getTrack(trackId, signal);
+    // Bars computed here: small models get beats-to-bars wrong.
+    const { numerator, denominator } = (await adapter.getTransport(signal)).timeSignature;
+    const perBar = beatsPerBar(numerator, denominator);
     return {
       ...safeTrack(track),
-      clips: track.clips.map(safeName),
+      clips: track.clips.map((clip) => ({
+        ...safeName(clip),
+        lengthBars: Math.round((clip.lengthBeats / perBar) * 100) / 100,
+      })),
       devices: track.devices.map((device) => ({
         ...safeName(device),
         chains: device.chains.map((chain) => ({

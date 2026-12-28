@@ -109,6 +109,35 @@ describe('StudioMate Desktop session', () => {
     });
   });
 
+  it('never proposes a change Live would refuse, and gives clip lengths in bars', async () => {
+    await session.connect('simulator');
+    session.setProfile('assisted');
+    const clip = { trackId: 'track-1', slotIndex: 0, lengthBars: 2 };
+    await session.execute('create_empty_midi_clip', clip, 'manual');
+    await session.approve(session.listProposals()[0]?.requestId ?? '');
+
+    // The same slot again: refused at once, with the empty slots, and nothing to approve.
+    const again = await session.execute('create_empty_midi_clip', clip, 'manual');
+    expect(again).toMatchObject({ error: { code: 'CONFLICT' } });
+    expect(JSON.stringify(again)).toContain('Empty slotIndex values on this track: 1, 2, 3');
+    const onAudio = { ...clip, trackId: 'track-2', slotIndex: 1 };
+    expect(await session.execute('create_empty_midi_clip', onAudio, 'manual')).toMatchObject({
+      error: { code: 'CONFLICT' },
+    });
+    simulator.setPlaying(true);
+    expect(await session.execute('set_tempo', { tempo: 90 }, 'manual')).toMatchObject({
+      error: { code: 'CONFLICT' },
+    });
+    expect(session.listProposals()).toEqual([]);
+
+    expect(
+      await session.execute('get_track_details', { trackId: 'track-1' }, 'manual'),
+    ).toMatchObject({
+      ok: true,
+      data: { clips: [{ slotIndex: 0, lengthBeats: 8, lengthBars: 2 }] },
+    });
+  });
+
   it('checks an uncertain outcome instead of retrying it', async () => {
     await session.connect('simulator');
     session.setProfile('creative');
@@ -203,6 +232,39 @@ describe('built-in assistant', () => {
     expect(asked.proposed).toBe(1);
     expect(session.listProposals()[0]?.requestId).not.toBe('mine');
     expect(await tempo()).toBe(120);
+  });
+
+  it('learns what the person decided about its proposals', async () => {
+    await session.connect('simulator');
+    session.setProfile('assisted');
+    const heard: ChatMessage[][] = [];
+    const client = {
+      models: () => Promise.resolve(['fake']),
+      chat: (_model: string, messages: ChatMessage[]) => {
+        heard.push(messages);
+        return Promise.resolve({ role: 'assistant', content: 'Vale.' } as ChatMessage);
+      },
+    } as unknown as OllamaClient;
+    const assistant = new Assistant(session, client);
+    const policy = () => session.getPolicy().policy;
+
+    await assistant.send('fake', 'Hola', policy(), 'simulator');
+    await session.execute('set_tempo', { tempo: 90 }, 'manual');
+    await session.approve(session.listProposals()[0]?.requestId ?? '');
+    await session.execute('set_tempo', { tempo: 95 }, 'manual');
+    session.reject(session.listProposals()[0]?.requestId ?? '');
+    await assistant.send('fake', '¿Se cambió?', policy(), 'simulator');
+    await assistant.send('fake', '¿Y ahora?', policy(), 'simulator');
+
+    const notes = heard.map((messages) =>
+      messages.filter((message) => message.role === 'system').slice(1),
+    );
+    expect(notes[0]).toEqual([]);
+    expect(notes[1]?.[0]?.content).toBe(
+      'Resultado de propuestas en la app: set_tempo: aceptada y aplicada; ' +
+        'set_tempo: rechazada; no se cambió nada.',
+    );
+    expect(notes[2]).toEqual([]); // told once
   });
 });
 

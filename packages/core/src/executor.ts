@@ -14,7 +14,7 @@ import { PROPOSAL_LIFETIME_MS, type ProposalRepository } from './approvals.js';
 import { hashFingerprint, type Journal } from './journal.js';
 import { assertConfirmed, type ConfirmDestructive } from './permissions.js';
 import { decide, policyForMode, type Decision, type Policy } from './policy.js';
-import { previewChange } from './preview.js';
+import { previewChange, checkPreconditions } from './preview.js';
 import { RateLimiter } from './rate-limiter.js';
 
 /** Minimal local log record: no arguments, names or musical content. */
@@ -224,6 +224,7 @@ export class Executor {
         'StudioMate is not paired with Live. Ask the user to pair it in StudioMate Desktop.',
       );
     }
+    await checkPreconditions(operation, input, adapter, signal);
     const baseState = JSON.stringify([
       await adapter.identity(signal),
       await adapter.getLiveSet(signal),

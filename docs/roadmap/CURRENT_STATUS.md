@@ -8,11 +8,11 @@
 | Reconexión, transporte reproduciendo, 15 min de estabilidad | ✔ | ✔ | Sesiones de horas |
 | CLI y MCP leyendo Live real | ✔ | ✔ | Claude Code, Claude Desktop y Codex sin probar |
 | Política única: perfiles, reglas, bloqueo, pistas protegidas | — | ✔ | — |
-| Emparejamiento por código en la barra de estado | No | ✔ (Live falso) | Ver el código en Live; que no llegue a `Log.txt` |
-| A: autorización, rechazo, revocación | No | ✔ | En Live; ⌘Z a mano |
-| B: tempo | No | ✔ | En Live |
-| C: pista MIDI, límite de Lite | No | ✔ | En Live; respuesta real al llegar a 8 pistas |
-| D: clip MIDI vacío en compases | No | ✔ | En Live |
+| Emparejamiento por código en la barra de estado | ✔ dos veces; el código se repinta y no llega a `Log.txt` | ✔ | — |
+| A: autorización, rechazo, revocación | Parcial: emparejar y aceptar ✔; bloqueo con propuesta pendiente sin probar | ✔ | Bloquear con una propuesta pendiente; reiniciar Live y comprobar que pide emparejar |
+| B: tempo | ✔ 97 → 100, propuesto por el chat y aceptado | ✔ | Confirmar ⌘Z; cambio de tempo entre propuesta y aceptación |
+| C: pista MIDI, límite de Lite | ✔ pista 5 creada sin tocar las demás | ✔ | Confirmar ⌘Z; respuesta real al llegar a 8 pistas |
+| D: clip MIDI vacío en compases | ✔ 2.º intento: 2 compases en la escena 2, deshecho con ⌘Z. El 1.er intento dio CONFLICT al aceptar (probablemente ranura ocupada); ahora se comprueba al proponer | ✔ | — |
 | Desktop: proceso de confianza (sesión, propuestas, historial) | Lectura ✔ (sin ventana) | ✔ | — |
 | Desktop: interfaz Vue | — | ✔ (4 pruebas con proceso falso) | Usarla en la ventana real |
 | Desktop: `.app` y `.dmg` | Arranca, lanza su proceso y se cierra limpia | — | Abrir la ventana y recorrer las vistas; Mac limpio |
@@ -45,31 +45,23 @@ Detalle: [lectura](../testing/READ_PHASE_REPORT.md), [escritura](../testing/WRIT
 
 ## Qué sigue bloqueado
 
-- Cambios en Live real: el script instalado es 0.1.0, de solo lectura. Aunque se instale el de
-  escritura, en esta fase todo cambio en Live real se pregunta.
+- Cambios en Live real sin aprobación: en esta fase todo cambio en Live real se pregunta, uno a uno.
 - Lotes, borrar, sobrescribir, guardar, escribir notas, cargar instrumentos y mover parámetros.
 - Proveedores remotos de IA y claves de API.
 
-## Intervención pendiente del propietario (una sola vez)
+## Script instalado
 
-Para validar A–D en Ableton hace falta reinstalar el script **con escritura**:
+StudioMateProbe 0.2.0 **con escritura** (desde el 2026-12-27, autorizado sobre un set
+desechable). Copias en `~/Library/Application Support/StudioMate/backups`; la 0.1.0 de solo
+lectura es `2026-12-27T18-04-11-163Z`.
 
-1. Abre en Live un **set desechable** (por ejemplo, guarda una copia de `prueba-studiomate` con
-   otro nombre). Deja el transporte parado.
-2. Reinstalar: `node packages/cli/dist/main.js ableton install --with-writes --confirm`. Guarda
-   antes una copia del script actual (0.1.0) en `~/Library/Application Support/StudioMate/backups`.
-3. Reinicia Live; el script sigue en la fila 2 y el Launchkey en la fila 1.
-4. Abre StudioMate (`apps/desktop/src-tauri/target/release/bundle/macos/StudioMate.app`).
-5. Sigue los pasos de [validación de escritura](../testing/WRITE_VALIDATION.md).
+**Volver a solo lectura:** `node packages/cli/dist/main.js ableton install --read-only --confirm`
+y reiniciar Live. Para recuperar exactamente la copia 0.1.0:
 
-**Restaurar la versión de lectura:** `node packages/cli/dist/main.js ableton install --read-only
---confirm` y reiniciar Live. Para recuperar exactamente la copia 0.1.0:
-
-1. `ableton inspect` lista las copias guardadas; hoy hay una, `2026-12-27T18-04-11-163Z` (0.1.0, solo
-   lectura).
+1. `ableton inspect` lista las copias guardadas.
 2. `ableton uninstall --confirm`.
-3. `ableton restore --backup <nombre> --confirm`. Sin `--backup` se restaura la copia más reciente:
-   tras desinstalar, es el script que se acaba de quitar.
+3. `ableton restore --backup 2026-12-27T18-04-11-163Z --confirm`. Sin `--backup` se restaura la copia
+   más reciente: tras desinstalar, es el script que se acaba de quitar.
 4. Reiniciar Live.
 
 ## Aviso de configuración
