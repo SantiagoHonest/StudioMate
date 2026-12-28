@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { OPERATIONS, StudioMateError, type AbletonAdapter } from '@studiomate/contracts';
 import type { ChangePreview } from './approvals.js';
 import { hashFingerprint } from './journal.js';
+import { barsToBeats, toPitch, validateNotes } from './music.js';
 import { decide, isWriteOperation, type Policy, type Rule, type WriteOperation } from './policy.js';
 import { checkWrite, previewWrite, tracksOf } from './write-specs.js';
 
@@ -231,9 +232,10 @@ function keepRefs(current: Record<string, unknown>, edited: Record<string, unkno
 /** Recomputes previews, rules, issues and the fingerprint. Reads only. */
 export async function validatePlan(plan: Plan, context: PlanContext): Promise<Plan> {
   const { adapter, signal } = context;
-  const [capabilities, liveSet] = await Promise.all([
+  const [capabilities, liveSet, transport] = await Promise.all([
     adapter.getCapabilities(signal),
     adapter.getLiveSet(signal),
+    adapter.getTransport(signal),
   ]);
   const state = {
     trackCount: liveSet.trackCount,
@@ -241,6 +243,7 @@ export async function validatePlan(plan: Plan, context: PlanContext): Promise<Pl
     /** Slots this plan fills, per track id (existing or planned). */
     usedSlots: new Map<string, Set<number>>(),
     plannedTracks: new Map<string, { type: 'midi' | 'audio'; hasInstrument: boolean }>(),
+    plannedClips: new Map<string, PlannedClip>(),
   };
   const resources = {
     newTracks: 0,
@@ -286,7 +289,13 @@ export async function validatePlan(plan: Plan, context: PlanContext): Promise<Pl
       );
       rule = await ruleFor(step.operation, existingTracks, context);
       if (rule === 'block') issues.push('Blocked by your permissions or a protected track');
-      if (refs.length === 0) {
+      const plannedClip = clipStepKey(step.operation, input);
+      const created = plannedClip ? state.plannedClips.get(plannedClip) : undefined;
+      if (created) {
+        // A clip an earlier step creates: checked against the plan, since Live has none yet.
+        checkPlannedClip(step.operation, input, created, transport.timeSignature, issues);
+        preview = plannedPreview(step, input);
+      } else if (refs.length === 0) {
         // Steps on what already exists are checked against Live now, exactly as when applied.
         await checkWrite(step.operation, input, context).catch((error: unknown) => {
           issues.push(error instanceof StudioMateError ? error.message : 'Cannot be checked now');
@@ -402,6 +411,7 @@ function simulateStep(
     sceneCount: number;
     usedSlots: Map<string, Set<number>>;
     plannedTracks: Map<string, { type: 'midi' | 'audio'; hasInstrument: boolean }>;
+    plannedClips: Map<string, PlannedClip>;
   },
   resources: Plan['resources'],
   issues: string[],
@@ -443,6 +453,9 @@ function simulateStep(
       used.add(slot);
       state.usedSlots.set(target, used);
       resources.newClips++;
+      const lengthBars =
+        step.operation === 'create_empty_midi_clip' ? Number(input.lengthBars) : null;
+      state.plannedClips.set(`${target}:${String(slot)}`, { lengthBars, hasNotes: false });
       break;
     }
     case 'load_instrument':
@@ -455,6 +468,42 @@ function simulateStep(
       break;
     default:
       break;
+  }
+}
+
+/** A clip an earlier step of the plan creates (length unknown for copies). */
+interface PlannedClip {
+  lengthBars: number | null;
+  hasNotes: boolean;
+}
+
+/** Steps that act on one existing clip, keyed as "track:slot". */
+function clipStepKey(operation: WriteOperation, input: Record<string, unknown>): string | null {
+  if (!['add_notes_to_clip', 'fire_clip', 'set_clip_loop'].includes(operation)) return null;
+  return typeof input.trackId === 'string' ? `${input.trackId}:${String(input.slotIndex)}` : null;
+}
+
+function checkPlannedClip(
+  operation: WriteOperation,
+  input: Record<string, unknown>,
+  clip: PlannedClip,
+  signature: { numerator: number; denominator: number },
+  issues: string[],
+) {
+  if (operation !== 'add_notes_to_clip') return;
+  if (clip.hasNotes) {
+    issues.push('That clip gets notes earlier in this plan');
+    return;
+  }
+  clip.hasNotes = true;
+  if (clip.lengthBars === null) return;
+  const notes = (
+    input.notes as { pitch: number | string; start: number; duration: number; velocity: number }[]
+  ).map((note) => ({ ...note, pitch: toPitch(note.pitch), muted: false }));
+  try {
+    validateNotes(notes, barsToBeats(clip.lengthBars, signature));
+  } catch (error) {
+    issues.push(error instanceof StudioMateError ? error.message : 'Invalid notes');
   }
 }
 
@@ -473,6 +522,18 @@ function plannedPreview(step: PlanStep, input: Record<string, unknown>): ChangeP
       return [
         { field: 'track', before: null, after: created('trackId') },
         { field: 'instrument', before: null, after: String(input.itemName) },
+      ];
+    case 'add_notes_to_clip':
+      return [
+        { field: 'track', before: null, after: created('trackId') },
+        { field: 'scene', before: null, after: Number(input.slotIndex) + 1 },
+        { field: 'noteCount', before: 0, after: (input.notes as unknown[]).length },
+      ];
+    case 'fire_clip':
+      return [
+        { field: 'track', before: null, after: created('trackId') },
+        { field: 'scene', before: null, after: Number(input.slotIndex) + 1 },
+        { field: 'clip', before: null, after: 'launched' },
       ];
     default:
       return Object.entries(step.args).map(([field, value]) => ({

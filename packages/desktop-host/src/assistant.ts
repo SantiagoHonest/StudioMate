@@ -1,8 +1,10 @@
 import {
+  clipWorkflowSchema,
   OPERATIONS,
   planInputSchema,
   sessionWorkflowSchema,
   StudioMateError,
+  type ClipWorkflow,
   type OperationName,
   type SessionWorkflow,
 } from '@studiomate/contracts';
@@ -30,6 +32,8 @@ import {
   type ToolSpec,
 } from './providers.js';
 import {
+  CLIP_TOOL,
+  clipToolSpec,
   PLAN_TOOL,
   planToolSpec,
   SESSION_TOOL,
@@ -71,6 +75,10 @@ const SYSTEM_PROMPT = [
   'slotIndex empieza en 0: la escena 1 de Live es slotIndex 0. Al hablar, di «escena 1».',
   `Para preparar una sesión (tempo, pistas MIDI nuevas con clips vacíos, armar una de ellas) usa`,
   `${SESSION_TOOL}: solo rellenas valores y StudioMate arma los pasos.`,
+  `Para acordes o una progresión en un clip nuevo de una pista existente (con instrumento nativo`,
+  `y reproducirlo si lo piden) usa ${CLIP_TOOL}: da solo los nombres de los acordes; StudioMate`,
+  'calcula las notas. Elige acordes que encajen con la tonalidad pedida (Do mayor: C, Am, F, G).',
+  `En ${CLIP_TOOL} pon en "track" el nombre de la pista tal como lo dice la persona: no hace falta leerla antes.`,
   `Para cualquier otro cambio en Live usa ${PLAN_TOOL}, una sola vez por petición, con todos los`,
   'pasos en orden, aunque sea un único cambio. Un paso puede usar la pista que crea otro con',
   '{"$ref":"<id del paso>.trackId"}. Lee antes las pistas y escenas si un paso las necesita.',
@@ -412,6 +420,7 @@ export class Assistant {
     }
     if (name === PLAN_TOOL) return this.proposePlan(args, turn);
     if (name === SESSION_TOOL) return this.prepareSession(args, turn);
+    if (name === CLIP_TOOL) return this.prepareClip(args, turn);
     // Only reads reach here: every change goes through the plan tool.
     const result = await this.session.execute(name, args, 'assistant');
     const code = result.ok ? undefined : result.error.code;
@@ -433,7 +442,7 @@ export class Assistant {
     args: Record<string, unknown>,
     turn: AssistantTurn,
   ): Promise<string> {
-    const parsed = sessionWorkflowSchema.safeParse(withTrackList(args));
+    const parsed = sessionWorkflowSchema.safeParse(withList(args, 'tracks'));
     if (!parsed.success) {
       turn.activity.push({ name: SESSION_TOOL, ok: false, code: 'INVALID_ARGUMENTS' });
       return JSON.stringify({ ok: false, error: z.prettifyError(parsed.error).slice(0, 800) });
@@ -444,6 +453,31 @@ export class Assistant {
     } catch (error) {
       const known = error instanceof StudioMateError;
       turn.activity.push({ name: SESSION_TOOL, ok: false, code: known ? error.code : 'INTERNAL' });
+      return JSON.stringify({ ok: false, error: known ? error.message : 'Unexpected error' });
+    }
+  }
+
+  /** Chord names in, a checked plan out: the notes are computed by the core, never the model. */
+  private async prepareClip(args: Record<string, unknown>, turn: AssistantTurn): Promise<string> {
+    const parsed = clipWorkflowSchema.safeParse(withList(args, 'chords', /[,;\s]+/));
+    if (!parsed.success) {
+      turn.activity.push({ name: CLIP_TOOL, ok: false, code: 'INVALID_ARGUMENTS' });
+      return JSON.stringify({ ok: false, error: z.prettifyError(parsed.error).slice(0, 800) });
+    }
+    try {
+      const { steps, trackName, keptInstrument } = await this.session.clipSteps(parsed.data);
+      const result = await this.submitPlan(
+        CLIP_TOOL,
+        clipGoal(parsed.data, trackName),
+        steps,
+        turn,
+      );
+      if (!keptInstrument) return result;
+      // Never replaced: the model can say so, from this fact.
+      return JSON.stringify({ ...(JSON.parse(result) as object), keptInstrument });
+    } catch (error) {
+      const known = error instanceof StudioMateError;
+      turn.activity.push({ name: CLIP_TOOL, ok: false, code: known ? error.code : 'INTERNAL' });
       return JSON.stringify({ ok: false, error: known ? error.message : 'Unexpected error' });
     }
   }
@@ -495,6 +529,9 @@ export class Assistant {
     }));
     if (writes.length) tools.push(planToolSpec(writes));
     if (writes.includes('create_midi_track')) tools.push(sessionToolSpec());
+    if (writes.includes('create_empty_midi_clip') && writes.includes('add_notes_to_clip')) {
+      tools.push(clipToolSpec());
+    }
     return tools;
   }
 
@@ -563,14 +600,24 @@ function sessionGoal(workflow: SessionWorkflow): string {
 }
 
 /** "Piano, Bajo" written as text means ["Piano", "Bajo"]; anything else is validated as is. */
-function withTrackList(args: Record<string, unknown>): Record<string, unknown> {
-  const tracks = parseIfText(args.tracks);
-  if (typeof tracks !== 'string') return { ...args, tracks };
+function withList(
+  args: Record<string, unknown>,
+  key: string,
+  separator: RegExp = /,/,
+): Record<string, unknown> {
+  const value = parseIfText(args[key]);
+  if (typeof value !== 'string') return { ...args, [key]: value };
   return {
     ...args,
-    tracks: tracks
-      .split(',')
+    [key]: value
+      .split(separator)
       .map((name) => name.trim())
       .filter(Boolean),
   };
+}
+
+/** The card's title for a chord clip, e.g. "Acordes C Am F G en Piano (4 compases)". */
+function clipGoal(workflow: ClipWorkflow, trackName: string): string {
+  const chords = workflow.chords.join(' ');
+  return `Acordes ${chords} en ${trackName} (${String(workflow.bars)} compases)`.slice(0, 200);
 }

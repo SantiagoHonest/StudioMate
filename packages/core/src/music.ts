@@ -204,7 +204,15 @@ function seededRandom(seed: number): () => number {
 
 // --- Chords, for deterministic workflows ---
 
-const SOLFEGE: Record<string, string> = { do: 'C', re: 'D', mi: 'E', fa: 'F', sol: 'G', la: 'A', si: 'B' };
+const SOLFEGE: Record<string, string> = {
+  do: 'C',
+  re: 'D',
+  mi: 'E',
+  fa: 'F',
+  sol: 'G',
+  la: 'A',
+  si: 'B',
+};
 const CHORD_QUALITIES: Record<string, number[]> = {
   '': [0, 4, 7],
   maj: [0, 4, 7],
@@ -242,8 +250,20 @@ export function chordPitches(symbol: string): number[] {
   return intervals.map((interval) => base + interval);
 }
 
+/** A note as add_notes_to_clip takes it. */
+export interface NoteInput {
+  pitch: number;
+  start: number;
+  duration: number;
+  velocity: number;
+}
+
 /** The chords one after the other, sharing the clip evenly: a simple block-chord part. */
-export function progressionNotes(chords: string[], lengthBeats: number, velocity = 90): MidiNote[] {
+export function progressionNotes(
+  chords: string[],
+  lengthBeats: number,
+  velocity = 90,
+): NoteInput[] {
   const each = lengthBeats / chords.length;
   return chords.flatMap((chord, index) =>
     chordPitches(chord).map((pitch) => ({ pitch, start: index * each, duration: each, velocity })),

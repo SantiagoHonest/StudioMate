@@ -26,9 +26,12 @@ cliente. StudioMate no edita los archivos de configuración de otras apps.
 
 ### Cómo propone cambios el chat interno (fase 04, medido 2026-12-28)
 
-El chat solo tiene dos herramientas de cambio: `prepare_session` (valores planos; el núcleo arma
-el plan con sus referencias) y `propose_plan` (pasos libres, descritos con una firma compacta por
-operación, ~3 KB). Toda petición llega como **una** tarjeta de plan; si el modelo corrige su plan
+El chat tiene tres herramientas de cambio:
+
+- `prepare_session`: el modelo da valores planos y el núcleo arma el plan con sus referencias.
+- `prepare_clip`: el modelo da la pista, el instrumento, los compases y los nombres de los acordes;
+  el núcleo calcula las notas, la escena libre y el compás.
+- `propose_plan`: pasos libres, descritos con una firma compacta por operación (~3 KB). Toda petición llega como **una** tarjeta de plan; si el modelo corrige su plan
 en el mismo turno, el anterior se anula. Tras decidir, la persona pulsa «Continuar».
 
 Criterio de éxito (85 BPM, cuatro pistas, clips de 8 compases, piano armado) con `qwen3.5:9b`
@@ -40,6 +43,14 @@ contra el simulador, 3 intentos por variante:
 | Solo `propose_plan` con esquema completo (25 KB) | 0/3: el esquema no cabe en 8k de contexto | 120–180 s |
 | `propose_plan` compacto | 0/3 completos: referencias escritas como JSON inválido, pasos omitidos | 55–140 s |
 | `prepare_session` | **3/3** planes de 10 pasos listos | 3–11 s |
+
+Caso E2 («En la pista 1-MIDI, carga un piano nativo, crea un clip nuevo de cuatro compases con una
+progresión sencilla en Do mayor y reprodúcelo»), mismo modelo y simulador:
+
+| Variante | Resultado | Tiempo |
+| --- | --- | --- |
+| `propose_plan` | 0/2: cinco planes por turno. Las notas fallaban en un clip creado por el mismo plan (error del motor, ya corregido) y los acordes no eran de Do mayor | 87–173 s |
+| `prepare_clip` | **3/3** planes listos: instrumento nativo, clip, C–Am–F–G y lanzar el clip, en una sola llamada | 3–20 s |
 
 Con Claude Desktop (MCP en modo Desktop) el modelo recibe cada operación con su esquema completo
 y `propose_plan`; las instrucciones piden un plan para dos o más cambios.

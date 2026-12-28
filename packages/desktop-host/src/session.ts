@@ -5,12 +5,17 @@ import {
   OPERATIONS,
   StudioMateError,
   type AbletonAdapter,
+  type ClipWorkflow,
+  type LibraryMatch,
+  type TrackSummary,
 } from '@studiomate/contracts';
 import {
   allowedRules,
+  beatsPerBar,
   buildPlan,
   canGrant,
   categoryOf,
+  clipPlanSteps,
   decide,
   editPlan,
   Executor,
@@ -618,6 +623,71 @@ export class StudioSession {
   }
 
   // --- Plans ---
+
+  /**
+   * The steps for a chord clip, from what Live holds now: the track by name or id, its first
+   * empty scene, the time signature and a native instrument (only if the track has none).
+   * Reads only; the result is proposed as a plan like any other.
+   */
+  async clipSteps(workflow: ClipWorkflow) {
+    const { adapter } = this.requireConnection();
+    const signal = AbortSignal.timeout(15_000);
+    const summary = await this.findTrack(workflow.track, signal);
+    const [track, liveSet, transport] = await Promise.all([
+      adapter.getTrack(summary.id, signal),
+      adapter.getLiveSet(signal),
+      adapter.getTransport(signal),
+    ]);
+    const keepsInstrument = workflow.instrument !== undefined && track.instruments.length > 0;
+    const instrument =
+      workflow.instrument !== undefined && !keepsInstrument
+        ? await this.findInstrument(workflow.instrument, signal)
+        : null;
+    const { numerator, denominator } = transport.timeSignature;
+    const steps = clipPlanSteps(workflow, {
+      track,
+      sceneCount: liveSet.sceneCount,
+      beatsPerBar: beatsPerBar(numerator, denominator),
+      instrument,
+    });
+    return {
+      steps,
+      trackName: track.name,
+      keptInstrument: keepsInstrument ? track.instruments[0] : null,
+    };
+  }
+
+  private async findTrack(wanted: string, signal: AbortSignal): Promise<TrackSummary> {
+    const { adapter } = this.requireConnection();
+    const tracks: TrackSummary[] = [];
+    let total = Infinity;
+    while (tracks.length < total) {
+      const page = await adapter.listTracks(tracks.length, 50, signal);
+      total = page.total;
+      if (page.tracks.length === 0) break;
+      tracks.push(...page.tracks);
+    }
+    const key = wanted.trim().toLocaleLowerCase('es');
+    const found =
+      tracks.find((track) => track.id === wanted) ??
+      tracks.find((track) => track.name.trim().toLocaleLowerCase('es') === key);
+    if (!found) {
+      const names = tracks.map((track) => track.name).join(', ');
+      throw new StudioMateError('NOT_FOUND', `No track named "${wanted}". Tracks: ${names}`);
+    }
+    return found;
+  }
+
+  /** The first loadable native item for a query: sounds (presets) first, then instruments. */
+  private async findInstrument(query: string, signal: AbortSignal): Promise<LibraryMatch> {
+    const { adapter } = this.requireConnection();
+    for (const category of ['sounds', 'instruments'] as const) {
+      const { matches } = await adapter.searchLibrary(category, query, 10, signal);
+      const match = matches.find((item) => item.isLoadable);
+      if (match) return match;
+    }
+    throw new StudioMateError('NOT_FOUND', `No native instrument or sound matches "${query}"`);
+  }
 
   async proposePlan(goal: string, steps: PlanStepInput[], origin: Origin, client?: string) {
     await this.refreshLive();

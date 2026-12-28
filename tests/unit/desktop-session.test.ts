@@ -413,6 +413,79 @@ describe('built-in assistant', () => {
     expect(JSON.stringify(spec).length).toBeLessThan(2_000);
   });
 
+  it('writes chords from names only: the core computes the notes and the steps', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const { factory, seen } = scripted([
+      [
+        call('prepare_clip', {
+          track: '1-midi',
+          instrument: 'piano',
+          chords: 'C, Am, F, G',
+          bars: 4,
+          play: true,
+        }),
+      ],
+    ]);
+    const turn = await send(new Assistant(session, directory, factory), 'Acordes en Do mayor');
+    expect(seen[0]?.tools).toContain('prepare_clip');
+    const plan = session.getPlan(turn.plans[0] ?? '');
+    expect(plan).toMatchObject({ ready: true, goal: 'Acordes C Am F G en 1-MIDI (4 compases)' });
+    expect(plan.steps.map((step) => step.operation)).toEqual([
+      'load_instrument',
+      'create_empty_midi_clip',
+      'add_notes_to_clip',
+      'fire_clip',
+    ]);
+    const notes = plan.steps[2]?.args.notes as { pitch: number; start: number }[];
+    expect(notes.filter((note) => note.start === 0).map((note) => note.pitch)).toEqual([
+      60, 64, 67,
+    ]);
+
+    const done = await session.approvePlan(plan.id, plan.fingerprint);
+    expect(done.steps.map((step) => step.status)).toEqual(['done', 'done', 'done', 'done']);
+    const track = (await session.studio()).tracks.find((entry) => entry.name === '1-MIDI');
+    expect(track?.instruments.length).toBe(1);
+    expect((await session.studio()).transport.isPlaying).toBe(true);
+  });
+
+  it('checks steps on a clip the same plan creates against the plan, not against Live', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const trackId = (await session.studio()).tracks[0]?.id ?? '';
+    const clip = { trackId, slotIndex: 3 };
+    const note = (start: number) => ({ pitch: 60, start, duration: 1, velocity: 90 });
+    const plan = await session.proposePlan(
+      'Notas',
+      [
+        { id: 'clip', operation: 'create_empty_midi_clip', args: { ...clip, lengthBars: 1 } },
+        { id: 'notes', operation: 'add_notes_to_clip', args: { ...clip, notes: [note(0)] } },
+        { id: 'again', operation: 'add_notes_to_clip', args: { ...clip, notes: [note(1)] } },
+        {
+          id: 'late',
+          operation: 'add_notes_to_clip',
+          args: { trackId, slotIndex: 4, notes: [note(0)] },
+        },
+      ],
+      'manual',
+    );
+    const issues = Object.fromEntries(plan.steps.map((step) => [step.id, step.issues]));
+    expect(issues.clip).toEqual([]);
+    expect(issues.notes).toEqual([]);
+    expect(issues.again).toEqual(['That clip gets notes earlier in this plan']);
+    expect(issues.late?.[0]).toContain('There is no clip in scene 5');
+
+    const beyond = await session.proposePlan(
+      'Fuera',
+      [
+        { id: 'clip', operation: 'create_empty_midi_clip', args: { ...clip, lengthBars: 1 } },
+        { id: 'notes', operation: 'add_notes_to_clip', args: { ...clip, notes: [note(6)] } },
+      ],
+      'manual',
+    );
+    expect(beyond.steps[1]?.issues[0]).toContain('starts outside the clip');
+  });
+
   it('turns a multi-step request into one plan for the person', async () => {
     await session.connect('simulator');
     await session.setProfile('assisted');

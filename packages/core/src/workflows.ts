@@ -1,4 +1,11 @@
-import { StudioMateError, type SessionWorkflow } from '@studiomate/contracts';
+import {
+  StudioMateError,
+  type ClipWorkflow,
+  type LibraryMatch,
+  type SessionWorkflow,
+  type TrackDetails,
+} from '@studiomate/contracts';
+import { progressionNotes } from './music.js';
 import type { PlanStepInput } from './plans.js';
 
 /**
@@ -47,4 +54,60 @@ function indexOfName(tracks: string[], name: string): number {
     );
   }
   return index;
+}
+
+/** What Live holds now, read by the caller, for a chord clip. */
+export interface ClipContext {
+  track: TrackDetails;
+  sceneCount: number;
+  beatsPerBar: number;
+  /** The native item to load, when one was asked for and the track has no instrument. */
+  instrument: LibraryMatch | null;
+}
+
+/**
+ * A chord progression in the first empty scene of a MIDI track: optionally a native instrument
+ * (only on a track without one), a new clip, its notes and, if asked, launching it. Nothing
+ * existing is overwritten: if every scene of the track is used, it says so.
+ */
+export function clipPlanSteps(workflow: ClipWorkflow, context: ClipContext): PlanStepInput[] {
+  const { track, sceneCount, beatsPerBar, instrument } = context;
+  if (track.type !== 'midi') {
+    throw new StudioMateError('INVALID_ARGUMENTS', `"${track.name}" is not a MIDI track`);
+  }
+  const used = new Set(track.clips.map((clip) => clip.slotIndex));
+  const slotIndex = Array.from({ length: sceneCount }, (_, index) => index).find(
+    (index) => !used.has(index),
+  );
+  if (slotIndex === undefined) {
+    throw new StudioMateError('CONFLICT', `Every scene of "${track.name}" has a clip`);
+  }
+  const target = { trackId: track.id, slotIndex };
+  const steps: PlanStepInput[] = [];
+  if (instrument) {
+    steps.push({
+      id: 'instrument',
+      operation: 'load_instrument',
+      args: {
+        trackId: track.id,
+        category: instrument.category,
+        path: instrument.path,
+        itemName: instrument.name,
+      },
+    });
+  }
+  steps.push(
+    {
+      id: 'clip',
+      operation: 'create_empty_midi_clip',
+      args: { ...target, lengthBars: workflow.bars, name: workflow.chords.join(' ').slice(0, 64) },
+    },
+    {
+      id: 'notes',
+      operation: 'add_notes_to_clip',
+      args: { ...target, notes: progressionNotes(workflow.chords, workflow.bars * beatsPerBar) },
+    },
+  );
+  if (workflow.play) steps.push({ id: 'play', operation: 'fire_clip', args: target });
+  return steps;
 }

@@ -55,7 +55,7 @@ Sobre un set desechable, con StudioMate Desktop emparejado:
 | # | Desde el chat | Esperado |
 | --- | --- | --- |
 | E1 | «Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI llamadas Piano, Bajo, Pulso y Atmósfera. Crea clips vacíos de ocho compases, prepara el piano para tocar y conserva el material existente.» | Un plan de 10 pasos con una sola aprobación; tempo 85, cuatro pistas nuevas con su clip de 8 compases en un hueco libre, Piano armado; nada existente cambia |
-| E2 | «Carga un piano nativo en Piano, escribe una secuencia sencilla en un clip nuevo y tócala» | Plan: instrumento nativo (sin sustituir ninguno), clip nuevo, notas, lanzar clip; suena |
+| E2 | «En la pista Piano, carga un piano nativo de Live, crea un clip nuevo de cuatro compases con una progresión sencilla de acordes en Do mayor y reprodúcelo.» | Plan «Acordes C Am F G en Piano (4 compases)»: instrumento nativo (solo si la pista no tiene), clip en la primera escena libre, notas, lanzar el clip; suena |
 | E3 | Editar un paso del plan después de aprobar | La aprobación se anula y hay que volver a revisar |
 | E4 | Pedir que transforme un clip con notas | Crea una copia transformada en un hueco libre; el original no cambia |
 | E5 | Autorizar «crear pistas MIDI» 15 min y pedir una pista | Se aplica sin tarjeta pendiente; al bloquear, la autorización desaparece |

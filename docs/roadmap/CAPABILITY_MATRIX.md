@@ -47,6 +47,8 @@ Live y se añade a `LIVE_AUTO_ELIGIBLE` (`packages/core/src/policy.ts`).
 | Función | Live | Sim |
 | --- | --- | --- |
 | Plan del criterio de éxito (85 BPM, 4 pistas, 4 clips de 8 compases, armar Piano) | Pendiente de repetir con el chat nuevo | ✔ (test; `qwen3.5:9b` 3/3 con `prepare_session`) |
+| E2: instrumento nativo, clip nuevo con acordes y lanzarlo | Pendiente | ✔ (test; `qwen3.5:9b` 3/3 con `prepare_clip`) |
+| Pasos sobre un clip que crea el mismo plan (notas, lanzar, bucle) | — | ✔ (se comprueban contra el plan, no contra Live) |
 | Editar, excluir pasos o volver a validar invalida la aprobación (huella) | — | ✔ |
 | Se detiene en el primer fallo y muestra lo hecho; no deshace solo | — | ✔ |
 

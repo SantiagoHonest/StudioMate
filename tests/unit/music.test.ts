@@ -1,5 +1,7 @@
 import {
   barsToBeats,
+  chordPitches,
+  progressionNotes,
   beatsToSeconds,
   formatPosition,
   humanize,
@@ -71,5 +73,28 @@ describe('music arithmetic (Ableton conventions)', () => {
     expect(() => {
       validateNotes([note(60, 0, 0)], 4);
     }).toThrow(/velocity/);
+  });
+});
+
+describe('chords for deterministic workflows', () => {
+  it('reads English and Spanish names in close position around C3', () => {
+    expect(chordPitches('C')).toEqual([60, 64, 67]);
+    expect(chordPitches('Am')).toEqual([57, 60, 64]);
+    expect(chordPitches('Lam')).toEqual([57, 60, 64]);
+    expect(chordPitches('F')).toEqual([65, 69, 72]);
+    expect(chordPitches('Sol')).toEqual([55, 59, 62]);
+    expect(chordPitches('G7')).toEqual([55, 59, 62, 65]);
+    expect(chordPitches('F#m7')).toEqual([54, 57, 61, 64]);
+    expect(chordPitches('Bb')).toEqual([58, 62, 65]);
+    expect(chordPitches('Re menor')).toEqual([62, 65, 69]);
+    expect(() => chordPitches('H7')).toThrow('Unknown chord');
+    expect(() => chordPitches('Cxyz')).toThrow('Unknown chord');
+  });
+
+  it('shares the clip evenly between the chords', () => {
+    const notes = progressionNotes(['C', 'Am', 'F', 'G'], 16);
+    expect(notes).toHaveLength(12);
+    expect([...new Set(notes.map((note) => note.start))]).toEqual([0, 4, 8, 12]);
+    expect(notes.every((note) => note.duration === 4)).toBe(true);
   });
 });
