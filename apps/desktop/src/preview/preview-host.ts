@@ -24,6 +24,7 @@ export const PREVIEW_STATES = [
   'conversation',
   'pending',
   'plan',
+  'set-changed',
   'approved',
   'conflict',
   'settings',
@@ -105,6 +106,8 @@ export function createPreviewHost(state: PreviewState): HostTransport {
 
   let profile: Profile = state === 'permissions' ? 'custom' : 'assisted';
   let writesLocked = false;
+  // In "set-changed" the person opened another project in Live after pairing.
+  let paired = state !== 'set-changed';
   const rules: Record<string, Rule> = {};
   const lockedTracks = [{ id: 'live-2', name: 'Bass' }];
   const proposals: ProposalCardData[] = [];
@@ -113,13 +116,25 @@ export function createPreviewHost(state: PreviewState): HostTransport {
 
   const status = (): Status =>
     state === 'first-open'
-      ? { target: null, connected: false, simulated: false, writes: 'none', error: null }
+      ? {
+          target: null,
+          connected: false,
+          simulated: false,
+          writes: 'none',
+          link: 'none',
+          pairingLost: null,
+          readOnlyReason: null,
+          error: null,
+        }
       : state === 'disconnected'
         ? {
             target: 'ableton',
             connected: false,
             simulated: false,
             writes: 'none',
+            link: 'disconnected',
+            pairingLost: null,
+            readOnlyReason: null,
             error: 'Ableton Live is not running or StudioMateProbe is not selected',
           }
         : {
@@ -128,9 +143,16 @@ export function createPreviewHost(state: PreviewState): HostTransport {
             simulated: false,
             edition: 'lite',
             liveVersion: '12.4.17',
-            canWrite: true,
-            paired: true,
-            writes: writesLocked ? 'locked' : profile === 'observer' ? 'read-only' : 'ask',
+            canWrite: paired,
+            paired,
+            writes: writesLocked
+              ? 'locked'
+              : profile === 'observer' || !paired
+                ? 'read-only'
+                : 'ask',
+            link: writesLocked ? 'locked' : paired ? 'ready' : 'needs-pairing',
+            pairingLost: paired ? null : 'set-changed',
+            readOnlyReason: null,
             error: null,
           };
 
@@ -268,6 +290,16 @@ export function createPreviewHost(state: PreviewState): HostTransport {
       failureStrategy: 'stop',
       resources: { newTracks: 4, newScenes: 0, newClips: 4, trackLimit: 8 },
       ready: true,
+      blocker: paired ? null : { code: 'NOT_PAIRED', reason: 'set-changed' },
+      ...(state === 'set-changed'
+        ? {
+            review: {
+              reason: 'session-changed',
+              differences: [{ stepId: 'tempo', field: 'tempo', was: 120, now: 97 }],
+              newIssues: [],
+            },
+          }
+        : {}),
       steps: SESSION_STEPS.map(([id, operation, preview]) => ({
         id,
         operation,
@@ -420,6 +452,14 @@ export function createPreviewHost(state: PreviewState): HostTransport {
       studio.transport.tempo = 85;
       return plan;
     },
+    pairBegin: () => ({ word: 'ROBLE', expiresIn: 120 }),
+    pairFinish: () => {
+      paired = true;
+      for (const plan of plans) plan.blocker = null;
+      emit('connection');
+      emit('plans');
+      return { ok: true };
+    },
     planCancel: ({ planId }) => {
       const plan = plans.find((entry) => entry.id === planId);
       if (plan) plan.status = 'cancelled';
@@ -518,6 +558,9 @@ export const PREVIEW_SCRIPTS: Partial<Record<PreviewState, string[]>> = {
   pending: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
   approved: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
   conflict: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
+  'set-changed': [
+    'Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI llamadas Piano, Bajo, Pulso y Atmósfera. Crea clips vacíos de ocho compases, prepara el piano para tocar y conserva el material existente.',
+  ],
   plan: [
     'Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI llamadas Piano, Bajo, Pulso y Atmósfera. Crea clips vacíos de ocho compases, prepara el piano para tocar y conserva el material existente.',
   ],

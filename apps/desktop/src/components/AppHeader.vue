@@ -14,13 +14,21 @@ const permissions = usePermissionsStore();
 const activity = useActivityStore();
 const ui = useUiStore();
 
+/** One of the five states of Live, from the trusted process: never guessed here. */
+const LINK_LABELS: Record<string, { key: string; tone: string }> = {
+  disconnected: { key: 'header.liveUnreachable', tone: 'danger' },
+  'read-only': { key: 'header.liveReadOnly', tone: '' },
+  'needs-pairing': { key: 'header.liveNeedsPairing', tone: 'attention' },
+  ready: { key: 'header.livePaired', tone: 'ok' },
+  locked: { key: 'header.liveLocked', tone: 'danger' },
+};
+
 const connection = computed(() => {
-  const { target, connected, simulated } = studio.status;
+  const { target, simulated, link } = studio.status;
   if (target === null) return { label: t('header.notConnected'), tone: '' };
   if (simulated) return { label: t('header.simulator'), tone: 'attention' };
-  return connected
-    ? { label: t('header.live'), tone: 'ok' }
-    : { label: t('header.liveUnreachable'), tone: 'danger' };
+  const known = LINK_LABELS[link] ?? LINK_LABELS.disconnected;
+  return { label: t(known?.key ?? 'header.live'), tone: known?.tone ?? '' };
 });
 const transport = computed(() => studio.transport);
 const lockLabel = computed(() =>
@@ -200,7 +208,8 @@ async function toggleLock(): Promise<void> {
 }
 
 @media (max-width: 960px) {
-  .lock .label {
+  .lock .label,
+  .brand .name {
     display: none;
   }
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { t } from '../i18n';
-import { guidanceFor, type Guidance } from '../labels';
+import { blockerNotice, guidanceFor, type Guidance } from '../labels';
+import { useActivityStore } from '../stores/activity';
 import { usePermissionsStore } from '../stores/permissions';
 import { lastError } from '../stores/request';
 import { useStudioStore } from '../stores/studio';
@@ -14,6 +15,12 @@ const emit = defineEmits<{ action: [action: string] }>();
 
 const studio = useStudioStore();
 const permissions = usePermissionsStore();
+const activity = useActivityStore();
+
+/** A plan card in the chat already says it, next to its buttons: no second notice. */
+const cardShowsPairing = computed(() =>
+  activity.plans.some((plan) => plan.status === 'draft' && plan.blocker?.code === 'NOT_PAIRED'),
+);
 
 interface Notice extends Guidance {
   id: string;
@@ -40,12 +47,24 @@ const notices = computed<Notice[]>(() => {
   if (simulated) {
     list.push({ id: 'sim', tone: 'info', text: t('notices.simulator'), actions: [] });
   }
-  if (studio.needsPairing && permissions.profile !== 'observer' && !permissions.writesLocked) {
+  const wantsChanges = permissions.profile !== 'observer' && !permissions.writesLocked;
+  if (studio.needsPairing && wantsChanges && !cardShowsPairing.value) {
+    const lost = studio.status.pairingLost;
+    const notice = lost ? blockerNotice('NOT_PAIRED', lost) : null;
     list.push({
       id: 'pair',
       tone: 'attention',
-      text: t('notices.needsPairing'),
-      actions: [{ label: t('pairing.start'), action: 'pair' }],
+      text: notice?.text ?? t('notices.needsPairing'),
+      actions: [{ label: t('link.pairNow'), action: 'pair' }],
+    });
+  }
+  if (target === 'ableton' && studio.status.link === 'read-only' && wantsChanges) {
+    const notice = blockerNotice('READ_ONLY', studio.status.readOnlyReason);
+    list.push({
+      id: 'read-only',
+      tone: 'info',
+      text: notice.text,
+      actions: notice.action ? [notice.action] : [],
     });
   }
   const failure = lastError.value;

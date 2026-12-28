@@ -49,6 +49,7 @@ function forwardEvents(session: StudioSession): void {
   session.events.on('proposals', () => write('proposals'));
   session.events.on('plans', () => write('plans'));
   session.events.on('policy', () => write('policy'));
+  session.events.on('connection', () => write('connection'));
   session.events.on('external', (data) => write('external', data));
   session.events.on('assistant.delta', (data) => write('assistant.delta', data));
 }

@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { AbletonLiveAdapter, install, socketPath, tokenPath } from '@studiomate/ableton';
 import { Executor, MemoryProposalStore, presetPolicy, type Policy } from '@studiomate/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Assistant, StudioSession, type ChatProvider } from '@studiomate/desktop-host';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connect, fromRoot } from '../integration/helpers.js';
 
 const run = promisify(execFile);
@@ -157,7 +158,7 @@ describe('reading through the bridge (fake Live)', () => {
     ).toMatchObject({ error: { code: 'PERMISSION_DENIED' } });
     await expect(
       adapter.createMidiTrack(undefined, AbortSignal.timeout(2_000), 'request-unpaired'),
-    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    ).rejects.toMatchObject({ code: 'NOT_PAIRED' });
   });
 });
 
@@ -202,7 +203,7 @@ describe('pairing and signed changes (fake Live)', () => {
 
   it('rejects every change before pairing, even direct and signed with a guessed key', async () => {
     await expect(adapter.setTempo(100, signal(), 'unpaired-1')).rejects.toMatchObject({
-      code: 'PERMISSION_DENIED',
+      code: 'NOT_PAIRED',
     });
     const payload = JSON.stringify({ method: 'set_tempo', args: { tempo: 100 } });
     expect(
@@ -300,7 +301,7 @@ describe('pairing and signed changes (fake Live)', () => {
     await other.lockWrites(signal());
     expect((await adapter.getCapabilities(signal())).canWrite).toBe(false);
     await expect(adapter.setTempo(90, signal(), 'tempo-after-lock')).rejects.toMatchObject({
-      code: 'PERMISSION_DENIED',
+      code: 'NOT_PAIRED',
     });
   });
 
@@ -367,7 +368,7 @@ describe('pairing and signed changes (fake Live)', () => {
     proposals.approve(next.requestId);
     policy = { ...policy, writesLocked: true };
     expect(await desktop.execute('set_tempo', next)).toMatchObject({
-      error: { code: 'PERMISSION_DENIED' },
+      error: { code: 'WRITES_LOCKED' },
     });
     expect((await adapter.getTransport(signal())).tempo).toBe(101);
 
@@ -498,6 +499,264 @@ describe('pairing and signed changes (fake Live)', () => {
     expect((await adapter.getCapabilities(signal())).canWrite).toBe(false);
     await stop(fake, 'SIGKILL');
     fake = await startFakeLive();
+  });
+});
+
+describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
+  let desktop: StudioSession;
+  let watcher: AbletonLiveAdapter;
+  const signal = () => AbortSignal.timeout(2_000);
+
+  const sessionId = async () => (await watcher.sessionInfo(signal())).sessionId;
+  const liveTempo = async () => (await watcher.getTransport(signal())).tempo;
+
+  /** Waits without expect.poll, which only works inside a test. */
+  async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5_000) {
+    const end = Date.now() + timeoutMs;
+    while (!(await condition().catch(() => false))) {
+      if (Date.now() > end) throw new Error('Timed out waiting for fake Live');
+      await sleep(25);
+    }
+  }
+
+  async function stopTransport() {
+    if (!(await watcher.getTransport(signal())).isPlaying) return;
+    fake.kill('SIGUSR1');
+    await waitFor(async () => !(await watcher.getTransport(signal())).isPlaying);
+  }
+
+  /** The person opens another set in Live: the script starts again and forgets the key. */
+  async function openAnotherSet() {
+    const before = await sessionId();
+    fake.kill('SIGUSR2');
+    await waitFor(async () => (await sessionId()) !== before);
+    await stopTransport(); // the new set starts playing, like the first one
+  }
+
+  async function pair() {
+    await desktop.pairBegin();
+    await desktop.pairFinish(await codeShownInLive());
+  }
+
+  beforeAll(async () => {
+    await stop(fake, 'SIGKILL');
+    fake = await startFakeLive();
+    watcher = new AbletonLiveAdapter(home);
+    await stopTransport();
+  });
+
+  beforeEach(async () => {
+    desktop = new StudioSession({ directory: home });
+    await desktop.connect('ableton');
+    await desktop.setProfile('assisted');
+    await pair();
+  });
+
+  afterEach(async () => {
+    await desktop.disconnect();
+  });
+
+  afterAll(async () => {
+    watcher.close();
+    await stop(fake, 'SIGKILL'); // later tests start from the original set
+    fake = await startFakeLive();
+  });
+
+  it('the reported case: a set opened after pairing stops the plan before any step runs', async () => {
+    expect(await desktop.status()).toMatchObject({ link: 'ready', paired: true });
+    const plan = await desktop.proposePlan(
+      'Sesión a 85 BPM: Piano',
+      [
+        { id: 'tempo', operation: 'set_tempo', args: { tempo: 85 } },
+        { id: 'track-1', operation: 'create_midi_track', args: { name: 'Piano' } },
+      ],
+      'assistant',
+    );
+    expect(plan).toMatchObject({ ready: true, blocker: null });
+
+    await openAnotherSet();
+    // The person approves the card they reviewed: Live is another session now.
+    await expect(desktop.approvePlan(plan.id, plan.fingerprint)).rejects.toMatchObject({
+      code: 'NOT_PAIRED',
+    });
+    expect(await liveTempo()).toBe(93.5);
+    expect(await desktop.status()).toMatchObject({
+      link: 'needs-pairing',
+      paired: false,
+      pairingLost: 'set-changed',
+    });
+    expect(desktop.getPlan(plan.id)).toMatchObject({
+      status: 'draft',
+      blocker: { code: 'NOT_PAIRED', reason: 'set-changed' },
+      review: { reason: 'session-changed' },
+    });
+
+    // Pairing again keeps the request: the same plan, checked for this set, approved again.
+    await pair();
+    const again = desktop.getPlan(plan.id);
+    expect(again).toMatchObject({ status: 'draft', blocker: null, ready: true });
+    expect(again.fingerprint).not.toBe(plan.fingerprint);
+    await expect(desktop.approvePlan(plan.id, plan.fingerprint)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(await liveTempo()).toBe(93.5);
+    expect(await desktop.approvePlan(plan.id, again.fingerprint)).toMatchObject({
+      status: 'done',
+    });
+    expect(await liveTempo()).toBe(85);
+  });
+
+  it('the chat keeps the request and says what to do in fixed words, never a guess', async () => {
+    await openAnotherSet();
+    let round = 0;
+    const provider: ChatProvider = {
+      id: 'ollama',
+      models: () => Promise.resolve(['fake']),
+      chat: () =>
+        Promise.resolve(
+          round++ === 0
+            ? {
+                content: '',
+                toolCalls: [
+                  {
+                    id: 'c-1',
+                    name: 'prepare_session',
+                    arguments: {
+                      tempo: 85,
+                      tracks: ['Piano', 'Bajo'],
+                      clipBars: 8,
+                      armTrack: 'Piano',
+                    },
+                  },
+                ],
+              }
+            : { content: 'No tengo permisos de edición.', toolCalls: [] },
+        ),
+    };
+    const assistant = new Assistant(desktop, home, () => provider);
+    const turn = await assistant.send({
+      provider: 'ollama',
+      model: 'fake',
+      text: 'Prepara una sesión a 85 BPM con Piano y Bajo',
+      turnId: 'turn-1',
+    });
+    expect(turn.reply).toContain('Has cambiado de proyecto en Ableton');
+    expect(turn.reply).not.toMatch(/permiso/i);
+    expect(round).toBe(1); // the turn ended on the plan: the model had nothing to explain
+    expect(desktop.getPlan(turn.plans[0] ?? '')).toMatchObject({
+      ready: true,
+      blocker: { code: 'NOT_PAIRED', reason: 'set-changed' },
+    });
+  });
+
+  it('notices the new set on its own and shows what changed in a waiting plan', async () => {
+    const first = await desktop.proposePlan(
+      'Tempo 85',
+      [{ id: 'tempo', operation: 'set_tempo', args: { tempo: 85 } }],
+      'manual',
+    );
+    await desktop.approvePlan(first.id, first.fingerprint);
+    const plan = await desktop.proposePlan(
+      'Tempo',
+      [{ id: 'tempo', operation: 'set_tempo', args: { tempo: 70 } }],
+      'assistant',
+    );
+    await openAnotherSet();
+    // What the interface polls: no action from the person is needed to see it.
+    expect(await desktop.status()).toMatchObject({ link: 'needs-pairing' });
+    const reviewed = desktop.getPlan(plan.id);
+    expect(reviewed.identity).not.toBe(plan.identity);
+    expect(reviewed.review?.differences).toEqual([
+      { stepId: 'tempo', field: 'tempo', was: 85, now: 93.5 },
+    ]);
+  });
+
+  it('revokes a single change waiting for approval when another set opens', async () => {
+    expect(await desktop.execute('set_tempo', { tempo: 90 }, 'manual')).toMatchObject({
+      error: { code: 'APPROVAL_REQUIRED' },
+    });
+    const card = desktop.listProposals()[0];
+    await openAnotherSet();
+    await expect(desktop.approve(card?.requestId ?? '')).rejects.toMatchObject({
+      code: 'SESSION_CHANGED',
+    });
+    expect(desktop.listProposals()[0]).toMatchObject({
+      status: 'revoked',
+      error: { code: 'SESSION_CHANGED' },
+    });
+    expect(await liveTempo()).toBe(93.5);
+  });
+
+  it('after a partial run on another set, checks what really happened before continuing', async () => {
+    const plan = await desktop.proposePlan(
+      'Dos pistas',
+      [
+        { id: 'tempo', operation: 'set_tempo', args: { tempo: 88 } },
+        { id: 'bass', operation: 'create_midi_track', args: { name: 'Bajo' } },
+        { id: 'pad', operation: 'create_midi_track', args: { name: 'Pad' } },
+      ],
+      'assistant',
+    );
+    // The set changes right after the first step, while the plan runs.
+    let opened = false;
+    const onPlans = () => {
+      if (!opened && desktop.getPlan(plan.id).steps[0]?.status === 'done') {
+        opened = true;
+        fake.kill('SIGUSR2');
+      }
+    };
+    desktop.events.on('plans', onPlans);
+    const finished = await desktop.approvePlan(plan.id, plan.fingerprint);
+    desktop.events.off('plans', onPlans);
+    expect(finished.status).toBe('partial');
+    expect(finished.steps.map((step) => step.status)).toEqual(['done', 'failed', 'not-run']);
+
+    await expect.poll(async () => (await desktop.status()).link).toBe('needs-pairing');
+    await stopTransport();
+    await pair();
+    // The tempo was set in the old set: in this one it is not there, so it is planned again.
+    const resumed = await desktop.resumePlan(plan.id);
+    expect(resumed).toMatchObject({
+      status: 'draft',
+      resumedFrom: { planId: plan.id, confirmed: [], repeated: ['tempo'] },
+    });
+    expect(resumed.steps.map((step) => step.id)).toEqual(['tempo', 'bass', 'pad']);
+    expect(await liveTempo()).toBe(93.5);
+  });
+
+  it('continues a partial run without repeating what is confirmed in the set', async () => {
+    const plan = await desktop.proposePlan(
+      'Pista y tempo',
+      [
+        { id: 'keys', operation: 'create_midi_track', args: { name: 'Teclas' } },
+        {
+          id: 'clip',
+          operation: 'create_empty_midi_clip',
+          args: { trackId: { $ref: 'keys.trackId' }, slotIndex: 0, lengthBars: 2 },
+        },
+        { id: 'tempo', operation: 'set_tempo', args: { tempo: 77 } },
+      ],
+      'assistant',
+    );
+    // The person presses Play during the run: the tempo step stops, the rest stays.
+    let pressed = false;
+    const onPlans = () => {
+      if (!pressed && desktop.getPlan(plan.id).steps[1]?.status === 'done') {
+        pressed = true;
+        fake.kill('SIGUSR1');
+      }
+    };
+    desktop.events.on('plans', onPlans);
+    const finished = await desktop.approvePlan(plan.id, plan.fingerprint);
+    desktop.events.off('plans', onPlans);
+    expect(finished.steps.map((step) => step.status)).toEqual(['done', 'done', 'failed']);
+
+    await stopTransport();
+    const resumed = await desktop.resumePlan(plan.id);
+    expect(resumed.resumedFrom).toMatchObject({ confirmed: ['keys', 'clip'], repeated: [] });
+    expect(resumed.steps.map((step) => step.id)).toEqual(['tempo']);
+    expect((await desktop.approvePlan(resumed.id, resumed.fingerprint)).status).toBe('done');
+    expect(await liveTempo()).toBe(77);
   });
 });
 

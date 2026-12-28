@@ -6,7 +6,14 @@ import {
   type OperationName,
   type SessionWorkflow,
 } from '@studiomate/contracts';
-import { decide, sessionPlanSteps, WRITE_OPERATIONS, type PlanStepInput } from '@studiomate/core';
+import {
+  decide,
+  sessionPlanSteps,
+  WRITE_OPERATIONS,
+  type Plan,
+  type PlanBlocker,
+  type PlanStepInput,
+} from '@studiomate/core';
 import * as z from 'zod/v4';
 import {
   PROVIDER_INFO,
@@ -73,11 +80,52 @@ const SYSTEM_PROMPT = [
   'Cuando el plan quede propuesto, di en una frase qué hará y que espera su aprobación.',
   'Si una operación no existe entre tus herramientas, explica que StudioMate no puede hacerla.',
   'Si un mensaje de sistema te informa del resultado de una propuesta, créelo.',
+  'Nunca supongas la causa de un fallo técnico ni hables de permisos por tu cuenta: la app',
+  'explica a la persona qué pasó y qué hacer.',
   'No escribas tablas de aprobación ni botones: la app muestra las tarjetas.',
 ].join(' ');
 
 const PLAN_READY_TEXT =
   'He preparado un plan con tu petición. Revísalo y apruébalo si te parece bien.';
+
+/**
+ * Fixed words for what stops a plan or a tool. The model never explains these itself: it
+ * would guess, and a guess about permissions or pairing misleads.
+ */
+const BLOCKED_TEXT: Record<string, string> = {
+  'NOT_PAIRED:set-changed':
+    'He preparado el plan. Has cambiado de proyecto en Ableton: antes de aprobarlo hay que volver a conectar la escritura con «Emparejar ahora» en la tarjeta.',
+  'NOT_PAIRED:live-restarted':
+    'He preparado el plan. Ableton se ha reiniciado: antes de aprobarlo hay que volver a conectar la escritura con «Emparejar ahora» en la tarjeta.',
+  NOT_PAIRED:
+    'He preparado el plan. Antes de aprobarlo hay que conectar la escritura con Live: usa «Emparejar ahora» en la tarjeta.',
+  WRITES_LOCKED:
+    'He preparado el plan, pero la escritura está bloqueada. Desbloquéala en la cabecera si quieres aplicarlo.',
+  READ_ONLY:
+    'He preparado el plan, pero el script instalado en Live solo puede leer. Puedes instalar la versión con cambios en Ajustes › Ableton.',
+  DISCONNECTED:
+    'Live no responde ahora mismo. Comprueba que Ableton está abierto con StudioMateProbe y vuelve a intentarlo.',
+};
+
+/** Tool failures the app explains on its own; the turn stops with these words. */
+const HALT_TEXT: Record<string, string> = {
+  NOT_PAIRED:
+    'Para hacer cambios en Live hay que conectar la escritura con StudioMate. La app te muestra cómo.',
+  SESSION_CHANGED:
+    'Ableton ha cambiado de proyecto mientras hablábamos. Repite la petición y la preparo para el set que tienes abierto.',
+  WRITES_LOCKED:
+    'La escritura está bloqueada. Desbloquéala en la cabecera si quieres que prepare cambios.',
+  DISCONNECTED: BLOCKED_TEXT.DISCONNECTED ?? '',
+  TIMEOUT: 'Live ha tardado demasiado en responder. Vuelve a intentarlo en un momento.',
+};
+
+function blockedText(blocker: PlanBlocker): string {
+  return (
+    BLOCKED_TEXT[`${blocker.code}:${blocker.reason ?? ''}`] ??
+    BLOCKED_TEXT[blocker.code] ??
+    PLAN_READY_TEXT
+  );
+}
 
 const OUTCOME_TEXT: Record<string, string> = {
   ok: 'aplicada',
@@ -90,7 +138,13 @@ const OUTCOME_TEXT: Record<string, string> = {
   'not-applied': 'no se aplicó',
   unknown: 'resultado desconocido: lee el estado antes de seguir',
   rejected: 'rechazada; no se cambió nada',
-  revoked: 'anulada por el bloqueo; no se cambió nada',
+  revoked: 'anulada; no se cambió nada',
+  NOT_PAIRED: 'no se aplicó: StudioMate no estaba emparejado con este set (la app ya lo explica)',
+  SESSION_CHANGED: 'no se aplicó: Live cambió de set antes de aplicarlo',
+  WRITES_LOCKED: 'no se aplicó: la escritura estaba bloqueada',
+  PERMISSION_DENIED: 'no se aplicó: los permisos de la persona lo bloquean',
+  'set-changed': 'Live abrió otro set; los planes pendientes se comprueban otra vez',
+  'live-restarted': 'Live se reinició; los planes pendientes se comprueban otra vez',
 };
 
 export interface Credential {
@@ -282,13 +336,22 @@ export class Assistant {
       messages.push({ role: 'assistant', content: answer.content, toolCalls: answer.toolCalls });
       if (answer.toolCalls.length === 0) return;
       if (answer.content) turn.reply += '\n\n';
+      let halt: string | null = null;
       for (const call of answer.toolCalls) {
         const content = await this.runTool(call.name, call.arguments, allowed, turn);
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
+        halt ??= haltFor(turn);
+      }
+      if (halt) {
+        this.say(turn, (turn.reply.trim() ? '\n\n' : '') + halt);
+        return;
       }
       // A valid plan is the end of the turn: the card speaks for it and the person decides.
-      if (this.proposedReadyPlan(turn)) {
-        if (!turn.reply.trim()) this.say(turn, PLAN_READY_TEXT);
+      const plan = this.proposedPlan(turn);
+      if (plan?.ready) {
+        if (plan.blocker)
+          this.say(turn, (turn.reply.trim() ? '\n\n' : '') + blockedText(plan.blocker));
+        else if (!turn.reply.trim()) this.say(turn, PLAN_READY_TEXT);
         return;
       }
     }
@@ -299,9 +362,9 @@ export class Assistant {
     this.session.events.emit('assistant.delta', { turnId: turn.turnId, text });
   }
 
-  private proposedReadyPlan(turn: AssistantTurn): boolean {
+  private proposedPlan(turn: AssistantTurn): Plan | null {
     const last = turn.plans.at(-1);
-    return last !== undefined && this.session.getPlan(last).ready;
+    return last === undefined ? null : this.session.getPlan(last);
   }
 
   private contextNote(request: SendRequest, share: ShareLevel): ChatMessage[] {
@@ -323,6 +386,7 @@ export class Assistant {
       .filter(
         (entry) =>
           (WRITE_OPERATIONS as readonly string[]).includes(entry.operation) ||
+          entry.operation === 'session' ||
           (entry.operation === 'plan' && entry.origin === 'system'),
       )
       .reverse()
@@ -399,7 +463,9 @@ export class Assistant {
       // The model learns what can run, never how to approve it.
       return JSON.stringify({
         ok: true,
-        status: 'waiting for the person to review and approve it in StudioMate',
+        status: plan.blocker
+          ? 'waiting: StudioMate shows the person what to do before approving; do not explain it'
+          : 'waiting for the person to review and approve it in StudioMate',
         ready: plan.ready,
         steps: plan.steps.map((step) => ({
           id: step.id,
@@ -445,6 +511,12 @@ export class Assistant {
 }
 
 const planSchema = planInputSchema;
+
+/** The fixed words for the last tool failure, if the app explains that failure itself. */
+function haltFor(turn: AssistantTurn): string | null {
+  const last = turn.activity.at(-1);
+  return last && !last.ok && last.code ? (HALT_TEXT[last.code] ?? null) : null;
+}
 
 /**
  * Models often send nested values as JSON text ("steps": "[…]"). Reading that text as JSON

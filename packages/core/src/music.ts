@@ -201,3 +201,51 @@ function seededRandom(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// --- Chords, for deterministic workflows ---
+
+const SOLFEGE: Record<string, string> = { do: 'C', re: 'D', mi: 'E', fa: 'F', sol: 'G', la: 'A', si: 'B' };
+const CHORD_QUALITIES: Record<string, number[]> = {
+  '': [0, 4, 7],
+  maj: [0, 4, 7],
+  mayor: [0, 4, 7],
+  m: [0, 3, 7],
+  min: [0, 3, 7],
+  menor: [0, 3, 7],
+  dim: [0, 3, 6],
+  aug: [0, 4, 8],
+  '7': [0, 4, 7, 10],
+  maj7: [0, 4, 7, 11],
+  m7: [0, 3, 7, 10],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+};
+
+/**
+ * Pitches of a chord in close position around C3 (Ableton: C3 = 60): "C", "Am", "F#m7", "Bb",
+ * or Spanish names "Do", "Lam", "Sol7". Roots above F go an octave down, so voicings stay close.
+ */
+export function chordPitches(symbol: string): number[] {
+  const text = symbol.trim().toLowerCase().replace('♯', '#').replace('♭', 'b');
+  const solfege = /^(sol|do|re|mi|fa|la|si)/.exec(text);
+  const letter = solfege ? SOLFEGE[solfege[1] ?? ''] : /^[a-g]/.exec(text)?.[0].toUpperCase();
+  if (!letter) throw new StudioMateError('INVALID_ARGUMENTS', `Unknown chord "${symbol}"`);
+  let rest = text.slice(solfege ? (solfege[1] ?? '').length : 1);
+  let root = PITCH_CLASSES.indexOf(letter);
+  if (rest.startsWith('#') || rest.startsWith('b')) {
+    root = (root + (rest.startsWith('#') ? 1 : 11)) % 12;
+    rest = rest.slice(1);
+  }
+  const intervals = CHORD_QUALITIES[rest.trim()];
+  if (!intervals) throw new StudioMateError('INVALID_ARGUMENTS', `Unknown chord "${symbol}"`);
+  const base = 60 + (root > 5 ? root - 12 : root);
+  return intervals.map((interval) => base + interval);
+}
+
+/** The chords one after the other, sharing the clip evenly: a simple block-chord part. */
+export function progressionNotes(chords: string[], lengthBeats: number, velocity = 90): MidiNote[] {
+  const each = lengthBeats / chords.length;
+  return chords.flatMap((chord, index) =>
+    chordPitches(chord).map((pitch) => ({ pitch, start: index * each, duration: each, velocity })),
+  );
+}

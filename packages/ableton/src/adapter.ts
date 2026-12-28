@@ -62,6 +62,25 @@ interface Pairing {
   sessionId: string;
 }
 
+/** What the Remote Script says about itself right now; nothing here is secret. */
+export interface LiveSessionInfo {
+  /** Changes every time the script starts: a new set, a reload or a Live restart. */
+  sessionId: string;
+  /** Changes when another set is open, even if the script kept running. */
+  setId: string | null;
+  /** The script was installed with writing (writer.py present). */
+  writesInstalled: boolean;
+  /** The installed script understands every change this adapter sends. */
+  scriptUpToDate: boolean;
+  scriptVersion: string;
+  /** Live holds a key, whoever paired it. */
+  liveHasKey: boolean;
+  /** This app's key is the one Live holds, for this script session. */
+  paired: boolean;
+  /** Live still trusts this app's key, but under a new script session (see rebind). */
+  sameKeyNewSession: boolean;
+}
+
 /**
  * Real Ableton Live through the StudioMateProbe Remote Script.
  * It reads for anyone holding the transport token. It can only change Live after pairing,
@@ -93,6 +112,44 @@ export class AbletonLiveAdapter implements AbletonAdapter {
       liveVersion,
       limits: edition === 'unknown' ? UNKNOWN_LIMITS : EDITION_LIMITS[edition],
     };
+  }
+
+  /** One reading of the script's session, for the app to follow Live's life cycle. */
+  async sessionInfo(signal: AbortSignal): Promise<LiveSessionInfo> {
+    const hello = await this.hello(signal);
+    const { setId } = await this.overview(signal);
+    const writesInstalled = hello.writes === true;
+    const sameKey =
+      this.pairing !== null &&
+      typeof hello.keyId === 'string' &&
+      this.pairing.keyId === hello.keyId;
+    return {
+      sessionId: hello.sessionId,
+      setId: setId ?? null,
+      writesInstalled,
+      scriptUpToDate: versionAtLeast(hello.scriptVersion, MIN_WRITE_SCRIPT),
+      scriptVersion: hello.scriptVersion,
+      liveHasKey: typeof hello.keyId === 'string',
+      paired: writesInstalled && sameKey && this.pairing?.sessionId === hello.sessionId,
+      sameKeyNewSession: sameKey && this.pairing?.sessionId !== hello.sessionId,
+    };
+  }
+
+  /**
+   * Live forgot this app's key (another set, a reload, a lock): forget it here too, so the app
+   * never shows a pairing that no longer exists.
+   */
+  forgetPairing(): void {
+    this.pairing?.key.fill(0);
+    this.pairing = null;
+  }
+
+  /**
+   * A script that keeps its trust across sets (proposed in PAIRING_RESEARCH) still holds this
+   * app's key under a new session id. Signing then binds changes to the new session.
+   */
+  rebindSession(sessionId: string): void {
+    if (this.pairing) this.pairing = { ...this.pairing, sessionId };
   }
 
   async identity(signal: AbortSignal): Promise<string> {
@@ -310,7 +367,7 @@ export class AbletonLiveAdapter implements AbletonAdapter {
     signal: AbortSignal,
   ): Promise<z.output<S>> {
     if (!this.pairing) {
-      throw new StudioMateError('PERMISSION_DENIED', 'StudioMate Desktop is not paired with Live');
+      throw new StudioMateError('NOT_PAIRED', 'StudioMate Desktop is not paired with Live');
     }
     const { key, keyId, sessionId } = this.pairing;
     // The script verifies the signature over these exact bytes, so no canonical form is needed.

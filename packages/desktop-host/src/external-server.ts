@@ -114,6 +114,8 @@ export class ExternalServer {
           planId: plan.id,
           status: 'waiting for the person to review and approve it in StudioMate Desktop',
           ready: plan.ready,
+          // Only the code: StudioMate Desktop shows the person what to do.
+          blocker: plan.blocker?.code ?? null,
           steps: plan.steps.map(({ id, operation, issues }) => ({ id, operation, issues })),
         };
       }

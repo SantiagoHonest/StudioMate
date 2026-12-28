@@ -86,6 +86,8 @@ export interface Decision {
   reason: string;
   /** The grant that made it automatic, if any. */
   grantId?: string | undefined;
+  /** Set when the block comes from the write lock, so callers can say so without parsing text. */
+  locked?: true | undefined;
 }
 
 const allRules = (rule: Rule): Record<WriteOperation, Rule> =>
@@ -143,7 +145,7 @@ export function decide(policy: Policy, request: DecisionRequest): Decision {
   if (!isWriteOperation(operation)) {
     return { rule: 'block', reason: 'This operation is not available' };
   }
-  if (policy.writesLocked) return { rule: 'block', reason: 'Writing is locked' };
+  if (policy.writesLocked) return { rule: 'block', reason: 'Writing is locked', locked: true };
   if (request.track && isLocked(policy, request.track)) {
     return { rule: 'block', reason: 'That track is protected' };
   }

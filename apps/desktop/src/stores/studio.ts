@@ -16,6 +16,9 @@ const EMPTY_STATUS: Status = {
   connected: false,
   simulated: false,
   writes: 'none',
+  link: 'none',
+  pairingLost: null,
+  readOnlyReason: null,
   error: null,
 };
 
@@ -36,9 +39,7 @@ export const useStudioStore = defineStore('studio', () => {
   const isLive = computed(() => status.value.target === 'ableton');
   const tracks = computed<Track[]>(() => studio.value?.tracks ?? []);
   const transport = computed(() => studio.value?.transport ?? null);
-  const needsPairing = computed(
-    () => isLive.value && status.value.connected && status.value.paired === false,
-  );
+  const needsPairing = computed(() => isLive.value && status.value.link === 'needs-pairing');
 
   async function refreshStatus(): Promise<void> {
     const next = await request<Status>('status');

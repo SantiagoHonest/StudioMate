@@ -7,7 +7,7 @@ export interface HostError {
 }
 
 export interface HostEvent {
-  event: 'proposals' | 'plans' | 'policy' | 'external' | 'assistant.delta';
+  event: 'proposals' | 'plans' | 'policy' | 'connection' | 'external' | 'assistant.delta';
   data: unknown;
 }
 

@@ -1,4 +1,4 @@
-# Estado actual (2026-12-27, fase 04)
+# Estado actual (2026-12-28, fase 04)
 
 Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABILITY_MATRIX.md).
 
@@ -9,13 +9,14 @@ Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABI
 | Lectura: estado, pistas, dispositivos, parámetros, notas, navegador | ✔ (Live 12.4.17 Lite) | ✔ | Sets grandes |
 | Emparejamiento por código en la barra de estado | ✔ | ✔ | — |
 | Tempo, pista MIDI, clip vacío (script 0.2.0) | ✔ aprobados desde el chat; clip deshecho con ⌘Z | ✔ | Pruebas físicas de §1 (abajo) |
-| 24 operaciones nuevas en `changes.py` (script 0.3.0) | **No**: el script 0.3.0 no está instalado | 17 ✔ con el script real y Live falso; todas ✔ en simulador | Autorizar la actualización y probar |
-| Planes: revisar, editar, excluir, aprobar una vez, cancelar, ver resultados | No | ✔ (criterio de éxito completo) | Plan real en Live con 0.3.0 |
+| 24 operaciones nuevas en `changes.py` (script 0.3.0) | Instalado; aún sin probarlas | 17 ✔ con el script real y Live falso; todas ✔ en simulador | E1–E5 de [validación](../testing/WRITE_VALIDATION.md) |
+| Planes: revisar, editar, excluir, aprobar una vez, cancelar, ver resultados | Plan E1 propuesto y aprobado; falló el primer paso porque se abrió otro set después de emparejar (ver abajo) | ✔ (criterio de éxito completo) | Repetir E1 |
+| Ciclo de vida: otro set, reinicio, emparejamiento perdido, ejecución parcial | Incidente observado el 2026-12-28 | ✔ 6 pruebas con el script real y Live falso; interfaz ✔ | E6–E8 en Live |
 | Autorizaciones temporales, revocación, caducidad | No | ✔ | Probar en Live |
 | Clientes MCP → propuestas en Desktop (socket local) | No | ✔ (socket `0600`, origen «Claude Code», estado aplicado) | Probar con Claude Code / Codex reales |
 | Proveedores de chat: Ollama, OpenAI, Anthropic, compatible | Ollama ✔ (fase 03) | ✔ (proveedor falso, streaming, cancelación) | OpenAI/Anthropic: sin llamadas reales (de pago, sin autorización) |
 | Claves en el llavero de macOS | — | Compila (`cargo build`) | Guardar una clave real desde la app |
-| Interfaz rediseñada (chat central, tarjetas, ajustes, compañero) | No | ✔ 11 pruebas + 44 capturas | Recorrer la ventana real |
+| Interfaz rediseñada (chat central, tarjetas, ajustes, compañero) | Usada en Live real | ✔ 12 pruebas + capturas | — |
 
 ## Pruebas físicas de §1 pendientes (resultados del propietario)
 
@@ -24,6 +25,23 @@ Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABI
 3. ⌘Z tras cambiar el tempo y tras crear una pista.
 4. Pedir la novena pista en Lite → aviso de límite.
 5. Reiniciar Live → pide emparejar de nuevo.
+6. Abrir otro set con un plan pendiente → aviso en la tarjeta y «Emparejar ahora» (E6).
+
+## Incidente del 2026-12-28 y corrección
+
+Tras emparejar se abrió `prueba-studiomate.als`. Live reinició el script y olvidó la clave, pero la
+app siguió mostrándose emparejada. Al aprobar el plan, el primer paso falló con un error genérico de
+permisos, y el modelo lo interpretó como «me han denegado los permisos».
+
+Ahora la app:
+
+- detecta el cambio de sesión y lo muestra en palabras;
+- impide aprobar mientras falte el emparejamiento y deja emparejar desde la propia tarjeta;
+- conserva el plan, lo revisa para el set nuevo y pide una aprobación nueva;
+- tras una ejecución parcial, comprueba qué pasos siguen en el set antes de proponer el resto.
+
+Los errores llevan un código propio y el asistente responde con frases fijas. Detalle en
+[autorización](../security/AUTHORIZATION.md#ciclo-de-vida-de-la-conexión).
 
 ## Qué permite ya StudioMate Desktop
 
@@ -38,7 +56,8 @@ Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABI
   por categoría y operación con lo que se aplica en el entorno activo. Autorización temporal de
   hasta 4 h solo para operaciones verificadas en Live. Pistas protegidas.
 - **Ableton Live.** Detecta Ableton, instala, actualiza, restaura o desinstala el script desde la
-  app (con confirmación) y muestra el emparejamiento.
+  app (con confirmación). La cabecera muestra uno de estos estados reales: no responde, solo
+  lectura, sin emparejar, emparejado o escritura bloqueada. Cambiar de set lo detecta sola.
 - **IA.** Ollama local por defecto. OpenAI, Anthropic y compatibles solo tras activarlos aceptando
   el coste; clave en el llavero; nivel de contexto compartido (mínimo / nombres / completo).
 - **Integraciones MCP.** Configuración generada para Claude Code, Claude Desktop y Codex en modo
@@ -52,8 +71,9 @@ instrumentos, autonomía para clientes externos y llamadas de pago sin autorizac
 
 ## Script instalado
 
-StudioMateProbe **0.2.0 con escritura** (tempo, pista MIDI, clip vacío). La app incluye la 0.3.0;
-**actualizarla necesita autorización expresa** y un set desechable. Copias en
+StudioMateProbe **0.3.0 con escritura**, instalado con autorización el 2026-12-28. La copia del
+0.2.0 es `2026-12-28T01-49-13-743Z`. Cualquier actualización (por ejemplo, la 0.3.1 de
+[emparejamiento persistente](../security/PAIRING_RESEARCH.md)) necesita autorización expresa. Copias en
 `~/Library/Application Support/StudioMate/backups`; la 0.1.0 de solo lectura es
 `2026-12-27T18-04-11-163Z`. Volver a solo lectura: Ajustes › Ableton Live › «Instalar solo
 lectura», o `ableton install --read-only --confirm`, y reiniciar Live.
@@ -69,5 +89,6 @@ lectura», o `ableton install --read-only --confirm`, y reiniciar Live.
 1. Licencia y modelo de publicación.
 2. ¿Asumir 99 USD/año de Apple para firmar y notarizar?
 3. ¿Seguir en Live 12 o contemplar Live 13?
-4. Emparejamiento persistente: investigado y **descartado por ahora** (ver
-   [autorización](../security/AUTHORIZATION.md#emparejamiento-persistente)).
+4. Emparejamiento persistente: hay una propuesta segura (clave en la memoria del módulo, script
+   0.3.1) a la espera de tu decisión y de una prueba en Live. Ver
+   [investigación](../security/PAIRING_RESEARCH.md).

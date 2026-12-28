@@ -63,7 +63,7 @@ export interface Guidance {
   actions: { label: string; action: string }[];
 }
 
-/** Turns an error into its cause and how to continue. */
+/** Turns an error into its cause and how to continue: by its code, never by guessing. */
 export function guidanceFor(code: string, message: string): Guidance {
   const lower = message.toLowerCase();
   if (code === 'NO_HOST') return { text: t('errors.noHost'), actions: [] };
@@ -88,12 +88,13 @@ export function guidanceFor(code: string, message: string): Guidance {
       ],
     };
   }
-  if (lower.includes('writing is locked')) {
+  if (code === 'WRITES_LOCKED' || lower.includes('writing is locked')) {
     return { text: t('errors.locked'), actions: [{ label: t('header.unlock'), action: 'unlock' }] };
   }
-  if (code === 'PERMISSION_DENIED' && (lower.includes('pair') || lower.includes('not paired'))) {
-    return { text: t('errors.pairing'), actions: [{ label: t('pairing.start'), action: 'pair' }] };
+  if (code === 'NOT_PAIRED') {
+    return { text: t('errors.pairing'), actions: [{ label: t('link.pairNow'), action: 'pair' }] };
   }
+  if (code === 'SESSION_CHANGED') return { text: t('errors.sessionChanged'), actions: [] };
   if (code === 'PERMISSION_DENIED') {
     return {
       text: t('errors.blocked'),
@@ -138,4 +139,37 @@ export function issueLabel(text: string): string {
     if (match) return t(key, { n: match[1] ?? '' });
   }
   return text;
+}
+
+export interface LinkNotice {
+  text: string;
+  action: { label: string; action: string } | null;
+}
+
+/**
+ * The words and the one action for something that stops writing, from the structured state
+ * the trusted process reports (a plan's blocker or the connection). Never from free text.
+ */
+export function blockerNotice(code: string, reason: string | null): LinkNotice {
+  switch (code) {
+    case 'NOT_PAIRED': {
+      const key = reason && has(`link.${reason}`) ? `link.${reason}` : 'link.never';
+      return { text: t(key), action: { label: t('link.pairNow'), action: 'pair' } };
+    }
+    case 'WRITES_LOCKED':
+      return {
+        text: t('link.writesLocked'),
+        action: { label: t('link.unlock'), action: 'unlock' },
+      };
+    case 'READ_ONLY':
+      return {
+        text: t(reason === 'script-outdated' ? 'link.scriptOutdated' : 'link.scriptReadOnly'),
+        action: { label: t('link.openAbleton'), action: 'settings:ableton' },
+      };
+    default:
+      return {
+        text: t('link.disconnected'),
+        action: { label: t('link.checkAgain'), action: 'retry' },
+      };
+  }
 }

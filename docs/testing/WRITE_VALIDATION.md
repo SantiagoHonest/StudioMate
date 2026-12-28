@@ -48,7 +48,7 @@ Set desechable, StudioMate Desktop compilada y `qwen3.5:9b` en el chat (perfil A
    comprobar que la app pide emparejar de nuevo.
 4. Cambiar el tempo en Live entre la propuesta y la aprobación: debe dar conflicto.
 
-## Fase 04: pruebas en Live con el script 0.3.0 (pendientes de autorización)
+## Fase 04: pruebas en Live con el script 0.3.0 (instalado el 2026-12-28)
 
 Sobre un set desechable, con StudioMate Desktop emparejado:
 
@@ -59,3 +59,11 @@ Sobre un set desechable, con StudioMate Desktop emparejado:
 | E3 | Editar un paso del plan después de aprobar | La aprobación se anula y hay que volver a revisar |
 | E4 | Pedir que transforme un clip con notas | Crea una copia transformada en un hueco libre; el original no cambia |
 | E5 | Autorizar «crear pistas MIDI» 15 min y pedir una pista | Se aplica sin tarjeta pendiente; al bloquear, la autorización desaparece |
+| E6 | Pedir E1, abrir otro set en Live **antes** de aprobar | La tarjeta dice «Has cambiado de proyecto en Ableton…», muestra qué cambió y «Emparejar ahora»; aprobar está desactivado. Tras emparejar, el mismo plan queda listo para aprobarlo de nuevo |
+| E7 | Con una propuesta suelta pendiente, abrir otro set | La tarjeta pasa a «Anulada» con «Ableton cambió de proyecto»; nada se aplica |
+| E8 | Cerrar Live con la app abierta y volver a abrirlo | Cabecera «Ableton no responde» → «Ableton · sin emparejar» con «Ableton se ha reiniciado…» |
+
+El incidente del 2026-12-28 (plan aprobado tras abrir otro set; el primer paso falló con «permisos»)
+se reproduce con el script real y un Live falso en `tests/live-bridge/bridge.test.ts` («StudioMate
+Desktop follows Live across sets»): cambio de set con plan pendiente, con propuesta pendiente,
+durante una ejecución (parcial) y reanudación comprobando qué pasos siguen en el set.

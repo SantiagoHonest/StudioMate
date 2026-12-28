@@ -2,6 +2,12 @@ export type ErrorCode =
   | 'INVALID_ARGUMENTS'
   | 'UNKNOWN_OPERATION'
   | 'PERMISSION_DENIED'
+  /** Writing to real Live needs StudioMate Desktop paired with it (never paired, or lost). */
+  | 'NOT_PAIRED'
+  /** The person switched writing off with the lock. */
+  | 'WRITES_LOCKED'
+  /** Live opened another set or restarted since this was reviewed: review it again. */
+  | 'SESSION_CHANGED'
   | 'CONFIRMATION_REQUIRED'
   | 'APPROVAL_REQUIRED'
   | 'UNSUPPORTED'

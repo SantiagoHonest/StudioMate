@@ -51,6 +51,8 @@ export interface PlanStep {
   error?: { code: string; message: string } | undefined;
   /** What the set held after the step, read back. */
   result?: unknown;
+  /** The exact arguments the step ran with (references resolved), to check it later. */
+  applied?: Record<string, unknown> | undefined;
 }
 
 export type PlanStatus =
@@ -70,6 +72,36 @@ export interface Plan {
   resources: { newTracks: number; newScenes: number; newClips: number; trackLimit: number | null };
   /** True when no included step has issues and none is blocked. */
   ready: boolean;
+  /** The Live session and set this version was checked against: part of the fingerprint. */
+  identity: string | null;
+  /** Something outside the steps that stops the whole plan now (no pairing, lock...). */
+  blocker: PlanBlocker | null;
+  /** Set when the plan was checked again for a new Live session: what changed since. */
+  review?: PlanReview | undefined;
+  /** Set when this plan continues one that stopped part way. */
+  resumedFrom?: { planId: string; confirmed: string[]; repeated: string[] } | undefined;
+}
+
+/** Why a whole plan cannot run right now, as data: the app chooses the words and the action. */
+export interface PlanBlocker {
+  code: 'NOT_PAIRED' | 'WRITES_LOCKED' | 'DISCONNECTED' | 'READ_ONLY';
+  /** More detail for the words: 'set-changed', 'live-restarted', 'never', 'script-outdated'. */
+  reason: string | null;
+}
+
+/** A value the plan relies on that is different in the set now. */
+export interface PlanDifference {
+  stepId: string;
+  field: string;
+  was: ChangePreview['before'];
+  now: ChangePreview['before'];
+}
+
+export interface PlanReview {
+  reason: 'session-changed';
+  differences: PlanDifference[];
+  /** Problems the new set has that the reviewed one did not. */
+  newIssues: { stepId: string; issue: string }[];
 }
 
 interface PlanContext {
@@ -77,6 +109,9 @@ interface PlanContext {
   policy: Policy;
   signal: AbortSignal;
   origin?: 'app' | 'external';
+  /** The adapter's current identity (Live session, set and pairing). */
+  identity?: string | null;
+  blocker?: PlanBlocker | null;
 }
 
 const isRef = (value: unknown): value is StepRef =>
@@ -143,6 +178,8 @@ export async function buildPlan(
     failureStrategy: 'stop',
     resources: { newTracks: 0, newScenes: 0, newClips: 0, trackLimit: null },
     ready: false,
+    identity: null,
+    blocker: null,
   };
   return validatePlan(plan, context);
 }
@@ -269,15 +306,73 @@ export async function validatePlan(plan: Plan, context: PlanContext): Promise<Pl
   }
 
   const included = steps.filter((step) => !step.excluded);
+  const identity = context.identity ?? null;
   return {
     ...plan,
     steps,
     resources,
     ready: included.length > 0 && included.every((step) => step.issues.length === 0),
+    identity,
+    blocker: context.blocker ?? null,
+    // Bound to the session: an approval never carries over to another set or pairing.
     fingerprint: hashFingerprint(
-      JSON.stringify([plan.goal, included.map((s) => [s.id, s.operation, s.args, s.dependsOn])]),
+      JSON.stringify([
+        plan.goal,
+        identity,
+        included.map((s) => [s.id, s.operation, s.args, s.dependsOn]),
+      ]),
     ),
   };
+}
+
+/**
+ * What differs between the version the person reviewed and the same plan checked against the
+ * set as it is now: values Live holds ("before") and new problems.
+ */
+export function planReview(previous: Plan, next: Plan): PlanReview {
+  const differences: PlanDifference[] = [];
+  const newIssues: { stepId: string; issue: string }[] = [];
+  for (const step of next.steps) {
+    const old = previous.steps.find((candidate) => candidate.id === step.id);
+    if (!old || step.excluded) continue;
+    for (const row of step.preview) {
+      const before = old.preview.find((candidate) => candidate.field === row.field)?.before;
+      if (before !== undefined && before !== row.before) {
+        differences.push({ stepId: step.id, field: row.field, was: before, now: row.before });
+      }
+    }
+    for (const issue of step.issues) {
+      if (!old.issues.includes(issue)) newIssues.push({ stepId: step.id, issue });
+    }
+  }
+  return { reason: 'session-changed', differences, newIssues };
+}
+
+/**
+ * The steps still to do after a plan stopped part way. Steps confirmed in the set now are left
+ * out and what they produced replaces the references to them; a step that ran but cannot be
+ * found any more (another set, undone) is planned again.
+ */
+export function remainingSteps(plan: Plan, confirmed: ReadonlySet<string>): PlanStepInput[] {
+  const outputs = new Map<string, Record<string, unknown>>();
+  for (const step of plan.steps) {
+    if (confirmed.has(step.id)) outputs.set(step.id, outputsOf(step.result));
+  }
+  return plan.steps
+    .filter((step) => !step.excluded && !confirmed.has(step.id))
+    .map((step) => ({
+      id: step.id,
+      operation: step.operation,
+      args: Object.fromEntries(
+        Object.entries(step.args).map(([key, value]) => {
+          if (!isRef(value)) return [key, value];
+          const [source = '', output = ''] = value.$ref.split('.');
+          const produced = outputs.get(source)?.[output];
+          return [key, produced ?? value];
+        }),
+      ),
+      dependsOn: step.dependsOn.filter((id) => !confirmed.has(id)),
+    }));
 }
 
 async function ruleFor(
@@ -417,7 +512,11 @@ export async function runPlan(
     const result = await runner.apply(step.operation, input);
     if (result.ok) {
       outputs.set(step.id, outputsOf(result.data));
-      current = withStep(current, step.id, { status: 'done', result: result.data });
+      current = withStep(current, step.id, {
+        status: 'done',
+        result: result.data,
+        applied: input,
+      });
     } else {
       failed = true;
       current = withStep(current, step.id, { status: 'failed', error: result.error });

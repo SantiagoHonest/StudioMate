@@ -23,6 +23,7 @@ const duration = ref<string>('30');
 const phrase = computed(() => {
   const writes = studio.status.writes;
   if (writes === 'locked') return t('writes.locked');
+  if (studio.status.link === 'needs-pairing') return t('writes.needsPairing');
   if (writes === 'autonomy')
     return t('writes.autonomy', { time: minutesLabel(permissions.autonomyMinutes) });
   if (writes === 'ask') return t('writes.ask');

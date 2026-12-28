@@ -99,6 +99,7 @@ export function createMethods(session: StudioSession, assistant: Assistant) {
       z.strictObject({ planId: z.string().max(64), fingerprint: z.string().max(128) }),
       ({ planId: id, fingerprint }) => session.approvePlan(id, fingerprint),
     ),
+    planResume: method(planId, ({ planId: id }) => session.resumePlan(id)),
     planCancel: method(planId, ({ planId: id }) => {
       session.cancelPlan(id);
     }),

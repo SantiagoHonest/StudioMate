@@ -28,3 +28,29 @@ export const sessionWorkflowSchema = z.strictObject({
 });
 
 export type SessionWorkflow = z.output<typeof sessionWorkflowSchema>;
+
+/** A chord progression in a new clip of an existing MIDI track, optionally with an instrument. */
+export const clipWorkflowSchema = z.strictObject({
+  track: z
+    .string()
+    .trim()
+    .min(1)
+    .max(LIMITS.nameLength)
+    .describe('Name (or trackId) of an existing MIDI track'),
+  instrument: z
+    .string()
+    .trim()
+    .min(1)
+    .max(LIMITS.nameLength)
+    .optional()
+    .describe('Native Live instrument or sound to load if the track has none, e.g. "piano"'),
+  chords: z
+    .array(z.string().trim().min(1).max(12))
+    .min(1)
+    .max(16)
+    .describe('Chord names in order, e.g. ["C","Am","F","G"] or ["Do","Lam","Fa","Sol"]'),
+  bars: z.int().min(1).max(16).default(4).describe('Clip length in bars, shared by the chords'),
+  play: z.boolean().default(false).describe('Launch the clip after writing it'),
+});
+
+export type ClipWorkflow = z.output<typeof clipWorkflowSchema>;

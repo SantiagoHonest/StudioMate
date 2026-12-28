@@ -79,7 +79,7 @@ describe('StudioMate Desktop interface', () => {
   it('opens on the conversation, with Ableton at a glance', async () => {
     await mount('connected');
     expect(root.querySelector('textarea')).not.toBeNull();
-    expect(text()).toContain('Ableton Live');
+    expect(text()).toContain('Ableton · emparejado');
     expect(text()).toContain('97 BPM');
     expect(text()).toContain('4/4');
     expect(text()).toContain('Cambios con aprobación');
@@ -136,6 +136,40 @@ describe('StudioMate Desktop interface', () => {
     await flush();
     expect(sends()).toBe(before + 1);
     expect(buttons('Continuar')).toHaveLength(0);
+  });
+
+  it('recovers a lost pairing from the plan card, keeping the request and the conversation', async () => {
+    const { calls } = await mount('set-changed');
+    await say('Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI');
+    expect(text()).toContain(
+      'Has cambiado de proyecto en Ableton. Necesitamos volver a conectar la escritura.',
+    );
+    expect(text()).toContain('Tempo: antes 120 BPM, ahora 97 BPM');
+    expect(text()).toContain('Ableton · sin emparejar');
+    expect(text()).not.toContain('NOT_PAIRED');
+    expect(button('Aprobar plan (10)').disabled).toBe(true);
+
+    const pairNow = root.querySelector<HTMLButtonElement>('.blocker button');
+    expect(pairNow?.textContent.trim()).toBe('Emparejar ahora');
+    pairNow?.click();
+    await flush();
+    const code = root.querySelector<HTMLInputElement>('#pair-code');
+    if (!code) throw new Error('No pairing dialog');
+    code.value = '123456';
+    code.dispatchEvent(new Event('input'));
+    await flush();
+    button('Emparejar').click();
+    await flush();
+
+    expect(calls.filter((call) => call.method === 'pairFinish')).toHaveLength(1);
+    expect(root.querySelector('#pair-code')).toBeNull();
+    expect(root.querySelector('textarea')).not.toBeNull();
+    // The same plan, now approvable; the request was never repeated.
+    expect(root.querySelector('.blocker')).toBeNull();
+    expect(button('Aprobar plan (10)').disabled).toBe(false);
+    expect(text()).toContain('Ableton · emparejado');
+    expect(calls.filter((call) => call.method === 'assistantSend')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'planApprove')).toHaveLength(0);
   });
 
   it('renders model text as text, never as controls', async () => {

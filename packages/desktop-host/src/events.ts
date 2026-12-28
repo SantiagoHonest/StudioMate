@@ -6,6 +6,8 @@ export interface HostEvents {
   proposals: [];
   plans: [];
   policy: [];
+  /** Live's state changed (another set, a restart, pairing lost or recovered). */
+  connection: [];
   /** A piece of an assistant answer while it streams. */
   'assistant.delta': [{ turnId: string; text: string }];
   /** An external client (MCP) asked for something that needs the person. */

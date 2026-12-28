@@ -53,6 +53,22 @@ que haría una persona; la compilación de producción no la incluye.
 | 9 | Errores con salida clara | Avisos con causa y acción | Test + `disconnected`, `conflict` |
 | 10 | Conservar funciones y garantías | Mismo proceso de confianza y política; tests del núcleo sin cambios de garantías | `verify` completo |
 
+## Iteración 2026-12-28: proyecto cambiado en Ableton
+
+Capturas: `screenshots/after/set-changed-*.png`.
+
+- **Causa y acción junto al botón desactivado.** Al principio el aviso estaba arriba de la tarjeta,
+  fuera de la vista, al lado de un «Aprobar» gris sin explicación. Ahora «Has cambiado de proyecto en
+  Ableton. Necesitamos volver a conectar la escritura» y «Emparejar ahora» están justo encima de los
+  botones de decisión, igual que las diferencias con el set actual.
+- **Un solo aviso.** Si una tarjeta ya lo explica, la barra superior no lo repite.
+- **Cinco estados en la cabecera**, siempre los reales: «Ableton no responde», «solo lectura», «sin
+  emparejar», «emparejado» y «escritura bloqueada». El menú de escritura dice «Falta emparejar» en
+  lugar de «Solo lectura», que se confundía con un script de solo lectura.
+- **Por debajo de 960 px** se oculta el nombre de la marca para que la cabecera quepa en una fila.
+- **Sin códigos internos a la vista.** Los errores de cada paso se dan en palabras, y el mensaje
+  técnico queda en «Ver detalles».
+
 ## Limitaciones pendientes
 
 - No se ha recorrido la **ventana real de Tauri**: el tamaño compacto, «siempre encima» y el

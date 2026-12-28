@@ -66,6 +66,8 @@ export const useActivityStore = defineStore('activity', () => {
     guarded(target.id, () =>
       request<Plan>('planApprove', { planId: target.id, fingerprint: target.fingerprint }),
     );
+  /** Checks what really happened and proposes the rest as a new plan; nothing runs. */
+  const resumePlan = (id: string) => guarded(id, () => request<Plan>('planResume', { planId: id }));
   const cancelPlan = (id: string) => guarded(id, () => request('planCancel', { planId: id }));
   const refreshPlan = (id: string) =>
     guarded(id, () => request<Plan>('planRefresh', { planId: id }));
@@ -103,6 +105,7 @@ export const useActivityStore = defineStore('activity', () => {
     reject,
     modify,
     approvePlan,
+    resumePlan,
     cancelPlan,
     refreshPlan,
     editStep,

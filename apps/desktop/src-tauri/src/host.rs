@@ -38,8 +38,8 @@ const METHODS: &[&str] = &[
     "status", "connect", "disconnect", "studio", "trackDetails", "pairBegin", "pairFinish",
     "getPolicy", "setProfile", "setRule", "setTrackLock", "grant", "revokeGrant", "lockWrites",
     "unlockWrites", "execute", "proposals", "approve", "reject", "plans", "planEdit",
-    "planRefresh", "planApprove", "planCancel", "history", "scriptStatus", "scriptInstall",
-    "scriptUninstall", "scriptRestore", "connections", "assistantSettings", "providerUpdate",
+    "planRefresh", "planApprove", "planResume", "planCancel", "history", "scriptStatus",
+    "scriptInstall", "scriptUninstall", "scriptRestore", "connections", "assistantSettings", "providerUpdate",
     "providerSelect", "providerModels", "assistantSend", "assistantCancel", "assistantReset",
 ];
 

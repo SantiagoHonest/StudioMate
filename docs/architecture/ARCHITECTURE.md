@@ -74,6 +74,8 @@ de valores planos, para modelos pequeños.
 | D17 | Proveedores con `fetch` propio, sin SDK de los fabricantes | Un único punto de red auditable con lista de destinos y sin redirecciones | Mantener el formato de cada API |
 | D18 | Llavero vía FFI de Security.framework en Rust (`core-foundation`, ya en el lockfile) | Sin dependencias nuevas; las claves no tocan disco ni la interfaz | Solo macOS |
 | D19 | Interfaz centrada en el chat con tarjetas de aprobación en línea | La aprobación ocurre donde está el contexto; ver [rediseño](../design/REDESIGN.md) | — |
+| D20 | La app sigue la sesión del script (`sessionId` + `setId`) y liga planes y autorizaciones a esa identidad | Un set nuevo invalida lo aprobado para el anterior sin perder la intención; ver [autorización](../security/AUTHORIZATION.md#ciclo-de-vida-de-la-conexión) | Cambiar de set pide emparejar otra vez hasta el script 0.3.1 ([investigación](../security/PAIRING_RESEARCH.md)) |
+| D21 | Errores con código estructurado (`NOT_PAIRED`, `WRITES_LOCKED`, `SESSION_CHANGED`) y textos fijos en app y asistente | El modelo no interpreta causas técnicas; la interfaz no depende de leer mensajes | Más códigos que mantener en MCP y UI |
 
 ## Puente con Live (lectura validada en Live 12.4.17 Lite)
 

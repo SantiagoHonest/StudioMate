@@ -21,14 +21,19 @@
     "hideInspector": "Ocultar pistas",
     "compactMode": "Modo compañero (ventana estrecha)",
     "fullMode": "Volver a la ventana completa",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "liveReadOnly": "Ableton · solo lectura",
+    "liveNeedsPairing": "Ableton · sin emparejar",
+    "livePaired": "Ableton · emparejado",
+    "liveLocked": "Ableton · escritura bloqueada"
   },
   "writes": {
     "none": "Sin conexión",
     "locked": "Escritura bloqueada",
     "readOnly": "Solo lectura",
     "ask": "Cambios con aprobación",
-    "autonomy": "Autonomía · {time}"
+    "autonomy": "Autonomía · {time}",
+    "needsPairing": "Falta emparejar"
   },
   "autonomy": {
     "title": "Qué puede cambiar StudioMate",
@@ -139,7 +144,16 @@
     "approve": "Aprobar plan ({n})",
     "recheck": "Revisar de nuevo",
     "detailsOrder": "Cada paso se comprueba otra vez justo antes de ejecutarse. Si cambias el plan, hay que aprobarlo de nuevo.",
-    "detailsUndo": "StudioMate no borra ni sobrescribe material. Para revertir, usa ⌘Z en Live paso a paso."
+    "detailsUndo": "StudioMate no borra ni sobrescribe material. Para revertir, usa ⌘Z en Live paso a paso.",
+    "review": "El proyecto de Ableton cambió. Esto es distinto en el set actual:",
+    "reviewSame": "El proyecto de Ableton cambió. He comprobado el plan en el set actual y lo que propone sigue igual.",
+    "difference": "{field}: antes {was}, ahora {now}",
+    "reapprove": "Las aprobaciones anteriores ya no valen: apruébalo de nuevo si te parece bien.",
+    "resumed": "Continúa un plan que se detuvo.",
+    "resumedConfirmed": "Pasos ya hechos en este set: {n}",
+    "resumedRepeated": "Pasos que se repiten porque no están en este set: {n}",
+    "resume": "Continuar lo que falta",
+    "resumeHint": "Antes compruebo en Live qué pasos se aplicaron de verdad; lo que falte vuelve a pedir tu aprobación."
   },
   "operations": {
     "start_playback": "Reproducir",
@@ -252,14 +266,16 @@
     "conflict": "Live cambió o no permite ese cambio ahora. Pide la propuesta de nuevo.",
     "busy": "Otro cambio espera tu decisión. Apruébalo o recházalo y vuelve a intentarlo.",
     "rateLimited": "Demasiadas peticiones seguidas. Espera un momento.",
-    "generic": "Algo no salió bien. Puedes volver a intentarlo."
+    "generic": "Algo no salió bien. Puedes volver a intentarlo.",
+    "sessionChanged": "Ableton cambió de proyecto y lo pendiente se anuló. Pide el cambio de nuevo para este set.",
+    "readOnly": "El script instalado en Live solo puede leer."
   },
   "notices": {
     "liveUnreachable": "Ableton está cerrado o StudioMateProbe no está activo.",
     "checkAgain": "Volver a comprobar",
     "howToEnable": "Cómo activarlo",
     "simulator": "Estás en el simulador: los datos son inventados y nada cambia en Ableton.",
-    "needsPairing": "Para aplicar cambios en Live hay que emparejar StudioMate (una vez por sesión de Live).",
+    "needsPairing": "Para aplicar cambios en Live hay que emparejar StudioMate. Si abres otro proyecto en Ableton, se vuelve a emparejar.",
     "details": "Detalles",
     "dismiss": "Cerrar"
   },
@@ -301,7 +317,7 @@
     "noPairing": "No hay ningún emparejamiento en curso (puede que ya esté emparejado). Cierra esta ventana y mira el estado; si hace falta, pide un código nuevo.",
     "tooMany": "Demasiados intentos fallidos. En Live, vuelve a elegir StudioMateProbe en Control Surface y pide un código nuevo.",
     "warning": "Si Live muestra un código que no has pedido aquí, no lo escribas en ningún sitio.",
-    "onceNote": "Se empareja una vez por sesión de Live. Al cerrar Live o bloquear la escritura, hay que repetirlo.",
+    "onceNote": "El emparejamiento dura mientras tengas abierto este proyecto en Live. Al abrir otro proyecto, cerrar Live o bloquear la escritura, hay que repetirlo; los planes pendientes se conservan.",
     "start": "Emparejar ahora",
     "paired": "Emparejado en esta sesión de Live.",
     "notPaired": "Sin emparejar: Live no acepta cambios todavía.",
@@ -564,5 +580,20 @@
   },
   "studio": {
     "tempo": "Tempo"
+  },
+  "link": {
+    "set-changed": "Has cambiado de proyecto en Ableton. Necesitamos volver a conectar la escritura.",
+    "live-restarted": "Ableton se ha reiniciado. Necesitamos volver a conectar la escritura.",
+    "live-forgot": "Live ha olvidado la conexión de escritura. Hay que volver a conectarla.",
+    "locked": "Desbloqueaste la escritura. Vuelve a conectarla con Live para aplicar cambios.",
+    "never": "Para aplicar este plan, conecta la escritura con Live una vez.",
+    "pairNow": "Emparejar ahora",
+    "scriptReadOnly": "Live está conectado en solo lectura: el script instalado no puede hacer cambios.",
+    "scriptOutdated": "El script instalado en Live es de una versión anterior y no puede aplicar estos cambios.",
+    "openAbleton": "Ver ajustes de Ableton",
+    "writesLocked": "La escritura está bloqueada: StudioMate no cambiará nada en Live.",
+    "disconnected": "Live no responde. Comprueba que Ableton está abierto con StudioMateProbe.",
+    "checkAgain": "Volver a comprobar",
+    "unlock": "Desbloquear"
   }
 }

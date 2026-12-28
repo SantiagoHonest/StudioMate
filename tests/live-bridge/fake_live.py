@@ -272,6 +272,19 @@ def toggle_playing(*_):
 
 
 signal.signal(signal.SIGUSR1, toggle_playing)
+opened_sets = 0
+
+
+def open_another_set(*_):
+    """Stands for the person opening another set: Live closes the script and starts a new one."""
+    global script, opened_sets
+    script.disconnect()
+    opened_sets += 1
+    script = StudioMateProbe.create_instance(None)
+    script.song()._live_ptr = 0x5E7000 + opened_sets  # what Live reports as another document
+
+
+signal.signal(signal.SIGUSR2, open_another_set)
 if "--swap-instances" in sys.argv:
     # Same order as Live when the script is moved to another Control Surface row.
     replacement = StudioMateProbe.create_instance(None)

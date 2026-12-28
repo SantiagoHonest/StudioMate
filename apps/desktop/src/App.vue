@@ -56,6 +56,11 @@ function onHostEvent(event: { event: string; data: unknown }): void {
     void permissions.refresh();
     void studio.refreshStatus();
   }
+  // Another set, a restart, a pairing lost or recovered: show the real state at once.
+  if (event.event === 'connection') {
+    void studio.refreshStudio();
+    void activity.refresh();
+  }
   if (event.event === 'external') {
     const { client } = event.data as { client: string };
     chat.showExternal(client);

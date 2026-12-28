@@ -185,6 +185,7 @@ export class Executor {
 
   private assertAllowed(decision: Decision): Decision {
     if (decision.rule === 'block') {
+      if (decision.locked) throw new StudioMateError('WRITES_LOCKED', decision.reason);
       throw new StudioMateError(
         'PERMISSION_DENIED',
         `${decision.reason}. Only the user can change permissions.`,
@@ -255,7 +256,7 @@ export class Executor {
     // Checked first so a proposal is never created for a change Live would reject.
     if (!(await adapter.getCapabilities(signal)).canWrite) {
       throw new StudioMateError(
-        'PERMISSION_DENIED',
+        'NOT_PAIRED',
         'StudioMate is not paired with Live. Ask the user to pair it in StudioMate Desktop.',
       );
     }

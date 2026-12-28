@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AbletonLiveAdapter, stateDir } from '@studiomate/ableton';
+import { AbletonLiveAdapter, stateDir, type LiveSessionInfo } from '@studiomate/ableton';
 import {
   CATEGORIES,
   OPERATIONS,
@@ -18,7 +18,9 @@ import {
   isWriteOperation,
   LIVE_AUTO_ELIGIBLE,
   MemoryProposalStore,
+  planReview,
   presetPolicy,
+  remainingSteps,
   runPlan,
   validatePlan,
   WRITE_OPERATIONS,
@@ -27,6 +29,7 @@ import {
   type LockedTrack,
   type OperationResult,
   type Plan,
+  type PlanBlocker,
   type PlanStepInput,
   type Policy,
   type Profile,
@@ -51,11 +54,32 @@ function reportUnconfirmedLock(error: unknown): void {
 export type Target = 'simulator' | 'ableton';
 export type Origin = HistoryEntry['origin'];
 
+/** One word for what StudioMate can do with Live right now. */
+export type LinkState =
+  | 'none' // nothing chosen yet
+  | 'disconnected' // Live (or the simulator) does not answer
+  | 'read-only' // the installed script cannot write (installed read-only, or too old)
+  | 'needs-pairing' // writing is installed but this app is not paired with this Live session
+  | 'ready' // changes can be proposed and applied
+  | 'locked'; // the person switched writing off
+
+/** Why a pairing that existed stopped working, when the app saw it happen. */
+export type PairingLoss = 'set-changed' | 'live-restarted' | 'live-forgot' | 'locked';
+
 const APPROVAL_HINT =
   'Nothing was changed. The change waits for the user to accept it in StudioMate Desktop.';
 const timeout = () => AbortSignal.timeout(5_000);
 const KEPT_CARDS = 40;
 const KEPT_PLANS = 10;
+/** Longer without Live than this, and a new session means Live restarted, not a new set. */
+const RESTART_MS = 8_000;
+
+interface LiveSeen {
+  sessionId: string | null;
+  setId: string | null;
+  /** When Live stopped answering, while it is away. */
+  unreachableSince: number | null;
+}
 const MAX_GRANT_MINUTES = 240;
 
 /** What the interface shows for each change that needed the person, from start to end. */
@@ -119,6 +143,12 @@ export class StudioSession {
   private policy: Policy;
   private connection: Connection | null = null;
   private readonly now: () => number;
+  /** The last Live session seen, to notice another set, a reload or a restart. */
+  private seen: LiveSeen = { sessionId: null, setId: null, unreachableSince: null };
+  private pairingLost: PairingLoss | null = null;
+  /** Plans waiting for approval must be checked against the new set before anything else. */
+  private draftsToReview = false;
+  private reviewing: Promise<void> | null = null;
 
   constructor(private readonly options: SessionOptions = {}) {
     this.directory = options.directory ?? stateDir();
@@ -155,6 +185,8 @@ export class StudioSession {
   async disconnect(): Promise<void> {
     const connection = this.connection;
     this.connection = null;
+    this.seen = { sessionId: null, setId: null, unreachableSince: null };
+    this.pairingLost = null;
     this.revokeAll('system');
     if (connection?.live) {
       await connection.live.lockWrites(timeout()).catch(reportUnconfirmedLock);
@@ -171,10 +203,15 @@ export class StudioSession {
         simulated: false,
         error: null,
         writes: 'none' as const,
+        link: 'none' as LinkState,
+        pairingLost: null,
+        readOnlyReason: null,
       };
     }
     try {
       const capabilities = await connection.adapter.getCapabilities(timeout());
+      const info = connection.live ? await this.refreshLive() : null;
+      const paired = info?.paired ?? false;
       return {
         target: connection.target,
         connected: capabilities.connected,
@@ -182,19 +219,35 @@ export class StudioSession {
         edition: capabilities.edition,
         liveVersion: capabilities.liveVersion,
         canWrite: capabilities.canWrite,
-        paired: connection.live?.isPaired ?? false,
+        // What Live confirms now, never what this process remembers.
+        paired,
         writes: this.writeState(capabilities.canWrite),
+        link: this.linkState(capabilities.connected, info),
+        pairingLost: paired ? null : this.pairingLost,
+        readOnlyReason: readOnlyReason(info),
         error: null,
       };
     } catch (error) {
+      this.markUnreachable();
       return {
         target: connection.target,
         connected: false,
         simulated: connection.adapter.info.kind === 'simulator',
         writes: 'none' as const,
+        link: 'disconnected' as LinkState,
+        pairingLost: this.pairingLost,
+        readOnlyReason: null,
         error: messageOf(error),
       };
     }
+  }
+
+  private linkState(connected: boolean, info: LiveSessionInfo | null): LinkState {
+    if (!connected) return 'disconnected';
+    if (this.policy.writesLocked) return 'locked';
+    if (!info) return 'ready'; // the simulator needs no pairing
+    if (!info.writesInstalled || !info.scriptUpToDate) return 'read-only';
+    return info.paired ? 'ready' : 'needs-pairing';
   }
 
   /** One phrase for the header: what changes can happen right now. */
@@ -243,6 +296,108 @@ export class StudioSession {
     }
     await this.requireLive().finishPairing(code, timeout());
     this.history.add({ origin: 'manual', target: 'live', operation: 'pair', outcome: 'ok' });
+    this.pairingLost = null;
+    await this.syncLive();
+    // Plans waiting for approval are checked again: the pairing is part of what they rely on.
+    await this.reviewDrafts(false);
+    this.events.emit('connection');
+  }
+
+  // --- Live's life cycle: another set, a reload, a restart, a lost pairing ---
+
+  /** Reads Live's session and, if it changed, invalidates what belonged to the old one. */
+  private async refreshLive(): Promise<LiveSessionInfo | null> {
+    const info = await this.syncLive();
+    if (this.draftsToReview) {
+      // One review at a time: a second one would compare against the already reviewed plan.
+      this.reviewing ??= this.reviewDrafts(true)
+        .then(() => {
+          this.draftsToReview = false;
+        })
+        .finally(() => {
+          this.reviewing = null;
+        });
+      await this.reviewing;
+    }
+    return info;
+  }
+
+  private async syncLive(): Promise<LiveSessionInfo | null> {
+    const live = this.connection?.live;
+    if (!live) return null;
+    let info: LiveSessionInfo;
+    try {
+      info = await live.sessionInfo(timeout());
+    } catch (error) {
+      this.markUnreachable();
+      throw error;
+    }
+    const { sessionId, setId, unreachableSince } = this.seen;
+    const changed = sessionId !== null && (sessionId !== info.sessionId || setId !== info.setId);
+    if (changed) {
+      // Opening a set drops the connection for about a second; a restart takes much longer.
+      const away = unreachableSince === null ? 0 : this.now() - unreachableSince;
+      this.liveSessionChanged(live, info, away > RESTART_MS ? 'live-restarted' : 'set-changed');
+    } else if (live.isPaired && !info.paired) {
+      // Same session, but Live no longer holds this key (locked from Live or another app).
+      live.forgetPairing();
+      this.pairingLost = 'live-forgot';
+      this.events.emit('connection');
+    }
+    this.seen = { sessionId: info.sessionId, setId: info.setId, unreachableSince: null };
+    return info.sameKeyNewSession ? { ...info, paired: true, sameKeyNewSession: false } : info;
+  }
+
+  private markUnreachable(): void {
+    if (this.seen.sessionId !== null) this.seen.unreachableSince ??= this.now();
+  }
+
+  /**
+   * Another set, a script reload or a restart. Approvals, grants and proposals belonged to the
+   * old set: they go. Plans waiting for approval stay, to be checked against the new set and
+   * approved again; nothing old ever runs on the new set.
+   */
+  private liveSessionChanged(
+    live: AbletonLiveAdapter,
+    info: LiveSessionInfo,
+    reason: 'set-changed' | 'live-restarted',
+  ): void {
+    if (info.sameKeyNewSession) {
+      live.rebindSession(info.sessionId); // Live kept its trust in this app (see PAIRING_RESEARCH)
+    } else if (live.isPaired) {
+      live.forgetPairing();
+      this.pairingLost = reason;
+    }
+    this.revokeBound();
+    this.draftsToReview = true;
+    this.history.add({ origin: 'system', target: 'live', operation: 'session', outcome: reason });
+    this.events.emit('connection');
+  }
+
+  /** Each plan waiting for approval, checked against the set as it is now. */
+  private async reviewDrafts(sessionChanged: boolean): Promise<void> {
+    for (const plan of this.listPlans()) {
+      if (plan.status !== 'draft') continue;
+      const next = await validatePlan(plan, await this.planContext(originOf(plan)));
+      const review = sessionChanged ? planReview(plan, next) : plan.review;
+      this.plans.set(plan.id, { ...next, review });
+    }
+    this.events.emit('plans');
+  }
+
+  /** What stops any change right now, before a step is even looked at. */
+  private async blocker(): Promise<PlanBlocker | null> {
+    if (this.policy.writesLocked) return { code: 'WRITES_LOCKED', reason: null };
+    if (!this.connection?.live) return null;
+    const info = await this.syncLive().catch((error: unknown) => {
+      if (error instanceof StudioMateError) return null; // Live does not answer
+      throw error;
+    });
+    if (!info) return { code: 'DISCONNECTED', reason: null };
+    if (!info.writesInstalled) return { code: 'READ_ONLY', reason: 'script-read-only' };
+    if (!info.scriptUpToDate) return { code: 'READ_ONLY', reason: 'script-outdated' };
+    if (!info.paired) return { code: 'NOT_PAIRED', reason: this.pairingLost ?? 'never' };
+    return null;
   }
 
   // --- Policy and temporary authorizations: only the interface calls these ---
@@ -344,6 +499,7 @@ export class StudioSession {
     this.updatePolicy({ ...this.policy, writesLocked: true });
     this.revokeAll('manual');
     const live = this.connection?.live;
+    if (live?.isPaired) this.pairingLost = 'locked';
     if (live) await live.lockWrites(timeout()).catch(reportUnconfirmedLock);
     this.history.add({ origin: 'manual', target: this.kind(), operation: 'lock', outcome: 'ok' });
     return this.getPolicy();
@@ -366,6 +522,7 @@ export class StudioSession {
   > {
     const { executor } = this.requireConnection();
     const isWrite = isWriteOperation(operation);
+    if (isWrite) await this.refreshLive(); // a change never goes to a set the app has not seen
     // People and models do not have to invent ids; a fresh one per request.
     const input = isWrite ? { ...args, requestId: randomUUID() } : args;
     const result = await executor.execute(operation, input, undefined, {
@@ -410,8 +567,15 @@ export class StudioSession {
       throw new StudioMateError('NOT_FOUND', 'That proposal expired or was revoked');
     }
     const { executor } = this.requireConnection();
-    this.proposals.approve(requestId);
+    // Marked before any wait, so a double click never applies twice.
     if (card) this.setCard(card, { status: 'executing' });
+    await this.refreshLive();
+    // Another set revokes what was proposed for the old one.
+    if (!this.proposals.get(requestId)) {
+      if (card) this.setCard(card, { status: 'revoked' });
+      throw new StudioMateError('SESSION_CHANGED', 'Live opened another set: propose it again');
+    }
+    this.proposals.approve(requestId);
     const result = await executor.execute(proposal.operation, proposal.input);
     this.proposals.remove(requestId); // whatever happened, it cannot be applied again
     this.history.add({
@@ -456,7 +620,8 @@ export class StudioSession {
   // --- Plans ---
 
   async proposePlan(goal: string, steps: PlanStepInput[], origin: Origin, client?: string) {
-    const plan = await buildPlan(goal, steps, this.planContext(origin), client ?? origin);
+    await this.refreshLive();
+    const plan = await buildPlan(goal, steps, await this.planContext(origin), client ?? origin);
     this.plans.set(plan.id, plan);
     this.trimPlans();
     this.history.add({ origin, target: this.kind(), operation: 'plan', outcome: 'proposed' });
@@ -481,33 +646,46 @@ export class StudioSession {
     edit: { stepId: string; args?: Record<string, unknown>; excluded?: boolean },
   ) {
     const current = this.getPlan(id);
-    const plan = await editPlan(current, edit, this.planContext(originOf(current)));
-    this.plans.set(id, plan);
+    const plan = await editPlan(current, edit, await this.planContext(originOf(current)));
+    this.plans.set(id, { ...plan, review: current.review });
     this.events.emit('plans');
     return plan;
   }
 
   /** Re-reads Live: the plan's checks reflect the set as it is now. */
   async refreshPlan(id: string) {
+    await this.refreshLive();
     const current = this.getPlan(id);
     if (current.status !== 'draft') return current;
-    const plan = await validatePlan(current, this.planContext(originOf(current)));
-    this.plans.set(id, plan);
+    const plan = await validatePlan(current, await this.planContext(originOf(current)));
+    this.plans.set(id, { ...plan, review: current.review });
     this.events.emit('plans');
-    return plan;
+    return this.getPlan(id);
   }
 
   /**
    * One approval for the exact version the person reviewed (its fingerprint). The plan is
-   * checked again against Live first; any difference cancels the approval.
+   * checked again against Live first; any difference cancels the approval. Nothing runs if
+   * something outside the steps stops it (pairing, lock) or Live is now another session.
    */
   async approvePlan(id: string, fingerprint: string) {
-    const current = this.getPlan(id);
-    if (current.status !== 'draft') {
+    const reviewed = this.getPlan(id);
+    if (reviewed.status !== 'draft') {
       throw new StudioMateError('CONFLICT', 'This plan is not waiting for approval');
     }
-    const plan = await validatePlan(current, this.planContext(originOf(current)));
-    this.plans.set(id, plan);
+    await this.refreshLive();
+    const current = this.getPlan(id);
+    const plan = await validatePlan(current, await this.planContext(originOf(current)));
+    this.plans.set(id, { ...plan, review: current.review });
+    this.events.emit('plans');
+    if (plan.blocker) throw blockerError(plan.blocker);
+    if (reviewed.identity !== plan.identity) {
+      if (!current.review) this.plans.set(id, { ...plan, review: planReview(reviewed, plan) });
+      throw new StudioMateError(
+        'SESSION_CHANGED',
+        'Live changed since you reviewed it: review it again',
+      );
+    }
     if (plan.fingerprint !== fingerprint) {
       throw new StudioMateError(
         'CONFLICT',
@@ -563,6 +741,55 @@ export class StudioSession {
     return finished;
   }
 
+  /**
+   * After a plan stopped part way: checks in the set which steps really happened and proposes
+   * the rest as a new plan, to be approved again. Nothing runs here.
+   */
+  async resumePlan(id: string) {
+    const previous = this.getPlan(id);
+    if (previous.status !== 'partial' && previous.status !== 'failed') {
+      throw new StudioMateError('CONFLICT', 'Only a plan that stopped can continue');
+    }
+    await this.refreshLive();
+    const { adapter } = this.requireConnection();
+    const confirmed = new Set<string>();
+    const repeated: string[] = [];
+    for (const step of previous.steps) {
+      if (step.status !== 'done') continue;
+      const input = step.applied ?? step.args;
+      const found = await verifyResult(step.operation, input, step.result, adapter, timeout())
+        // Unreadable now (another set, deleted): treated as not done, so it is planned again.
+        .catch(() => false);
+      if (found) confirmed.add(step.id);
+      else repeated.push(step.id);
+    }
+    const steps = remainingSteps(previous, confirmed);
+    if (steps.length === 0) {
+      throw new StudioMateError('CONFLICT', 'Everything in this plan is already in the set');
+    }
+    const origin = originOf(previous);
+    const built = await buildPlan(
+      previous.goal,
+      steps,
+      await this.planContext(origin),
+      previous.origin,
+    );
+    const plan: Plan = {
+      ...built,
+      resumedFrom: { planId: previous.id, confirmed: [...confirmed], repeated },
+    };
+    this.plans.set(plan.id, plan);
+    this.trimPlans();
+    this.history.add({
+      origin: 'manual',
+      target: this.kind(),
+      operation: 'plan',
+      outcome: 'proposed',
+    });
+    this.events.emit('plans');
+    return plan;
+  }
+
   cancelPlan(id: string): void {
     const plan = this.getPlan(id);
     if (plan.status === 'running') {
@@ -593,13 +820,15 @@ export class StudioSession {
 
   // --- Internals ---
 
-  private planContext(origin: Origin) {
+  private async planContext(origin: Origin) {
     const { adapter } = this.requireConnection();
     return {
       adapter,
       policy: this.effectivePolicy(),
       signal: AbortSignal.timeout(15_000),
       origin: origin === 'external' ? ('external' as const) : ('app' as const),
+      blocker: await this.blocker(),
+      identity: await this.identity(),
     };
   }
 
@@ -678,6 +907,27 @@ export class StudioSession {
     return { ...result, reconciled: applied ?? null };
   }
 
+  /** What was bound to the old set: proposals and grants. Plans are checked again instead. */
+  private revokeBound(): void {
+    for (const proposal of this.proposals.list()) {
+      this.history.add({
+        origin: 'system',
+        target: this.kind(),
+        operation: proposal.operation,
+        outcome: 'revoked',
+      });
+      const card = this.cards.get(proposal.requestId);
+      if (card) {
+        card.status = 'revoked';
+        card.error = { code: 'SESSION_CHANGED', message: 'Live opened another set' };
+      }
+    }
+    this.proposals.clear();
+    this.grants = [];
+    this.events.emit('proposals');
+    this.events.emit('policy');
+  }
+
   private revokeAll(origin: Origin): void {
     for (const proposal of this.proposals.list()) {
       this.history.add({
@@ -736,6 +986,25 @@ function statusOfFailure(code: string, reconciled: boolean | null | undefined): 
     return reconciled === true ? 'applied' : reconciled === false ? 'failed' : 'unknown';
   }
   return 'failed';
+}
+
+/** Plain text for clients that only read messages; the app uses the code. */
+const BLOCKER_TEXT: Record<PlanBlocker['code'], string> = {
+  NOT_PAIRED: 'StudioMate Desktop is not paired with this Live session',
+  WRITES_LOCKED: 'Writing is locked',
+  DISCONNECTED: 'Live does not answer',
+  READ_ONLY: 'The installed Remote Script can only read',
+};
+
+function blockerError({ code }: PlanBlocker): StudioMateError {
+  return new StudioMateError(code === 'READ_ONLY' ? 'UNSUPPORTED' : code, BLOCKER_TEXT[code]);
+}
+
+function readOnlyReason(info: LiveSessionInfo | null) {
+  if (!info) return null;
+  if (!info.writesInstalled) return 'script-read-only' as const;
+  if (!info.scriptUpToDate) return 'script-outdated' as const;
+  return null;
 }
 
 function messageOf(error: unknown): string {

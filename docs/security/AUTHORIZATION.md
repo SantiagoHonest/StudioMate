@@ -149,23 +149,69 @@ agente en sandbox.
   En Claude Code, mantén el sandbox activo y añade esas rutas a sus listas de denegación.
 - No concedas a ningún agente Accesibilidad ni Grabación de pantalla.
 
+## Ciclo de vida de la conexión
+
+La app sigue el estado real del Remote Script. Cada sondeo, cada 3 s, lee su sesión (`hello` +
+`overview`), y también lo hace antes de proponer, aprobar o reanudar cualquier cosa.
+
+| Estado (`link`) | Qué significa | Cabecera |
+| --- | --- | --- |
+| `disconnected` | Live cerrado o el script no responde | «Ableton no responde» |
+| `read-only` | El script instalado no escribe (instalado en solo lectura o anterior a 0.3.0) | «Ableton · solo lectura» |
+| `needs-pairing` | La escritura está instalada, pero esta app no está emparejada con esta sesión | «Ableton · sin emparejar» |
+| `ready` | Emparejada y con escritura | «Ableton · emparejado» |
+| `locked` | La persona bloqueó la escritura | «Ableton · escritura bloqueada» |
+
+`paired` refleja lo que confirma Live (misma clave y misma sesión), nunca lo que recuerda la app.
+
+**Cambio de sesión.** Puede deberse a otro set, a una recarga del script o a un reinicio de Live.
+Si Live estuvo sin responder más de 8 s, se trata como reinicio; si no, como «cambio de proyecto».
+Al detectarlo:
+
+1. La app olvida la clave y guarda el motivo (`pairingLost`).
+2. Anula las propuestas sueltas con el código `SESSION_CHANGED` y retira las autorizaciones
+   temporales.
+3. Vuelve a comprobar los planes pendientes contra el set nuevo. Su huella incluye la identidad, así
+   que la aprobación anterior ya no vale, y la tarjeta muestra qué es distinto («Tempo: antes 85 BPM,
+   ahora 93,5 BPM»).
+
+Nada aprobado para un set se ejecuta en otro.
+
+**Comprobaciones antes de presentar y de ejecutar un plan.** Primero, un `blocker` que detiene el
+plan entero: `NOT_PAIRED` (con su motivo), `WRITES_LOCKED`, `READ_ONLY` o `DISCONNECTED`. Después,
+por pasos: permisos, pistas protegidas, límites de la edición y estado de pistas, escenas y huecos.
+Si hay un `blocker`, el botón de aprobar está desactivado y `approvePlan` falla sin ejecutar ningún
+paso.
+
+**Recuperación desde el chat.** La tarjeta muestra el motivo en palabras fijas, por ejemplo «Has
+cambiado de proyecto en Ableton. Necesitamos volver a conectar la escritura», y el botón «Emparejar
+ahora». Ese botón abre el diálogo de emparejamiento sobre la conversación. Al emparejar, el mismo plan
+se comprueba de nuevo y queda listo para una aprobación nueva: no hay que repetir la petición.
+
+**Ejecución parcial.** «Continuar lo que falta» comprueba en Live qué pasos hechos siguen ahí
+(`verifyResult`) y propone el resto como un plan nuevo, que también hay que aprobar:
+
+- Los pasos confirmados se omiten, y lo que crearon sustituye a las referencias a ellos.
+- Los pasos que ya no se encuentran, porque eran de otro set, se repiten.
+
+**Errores estructurados.** Los códigos son `NOT_PAIRED`, `WRITES_LOCKED`, `SESSION_CHANGED` y `BUSY`,
+y `PERMISSION_DENIED` queda solo para permisos y protección. La interfaz elige el texto y la acción
+por código, y el mensaje técnico queda en «Ver detalles». El asistente no explica estos fallos: el
+turno termina con una frase fija. Los clientes MCP reciben el código y la instrucción de remitir a la
+persona a la app.
+
 ## Emparejamiento persistente
 
-Investigado en la fase 04 y **descartado por ahora**: se mantiene un emparejamiento por sesión de
-Live.
-
-| Opción | Problema |
-| --- | --- |
-| Clave en el llavero, leída desde el script | El Python de Live no tiene acceso nativo al llavero; usar `security` exigiría lanzar procesos desde Live y el llavero mostraría avisos de acceso en nombre de Ableton |
-| Clave en un archivo `0600` | Legible por cualquier agente con terminal del mismo usuario: anula la separación |
-| Clave derivada de algo estable del set o del equipo | Cualquiera que lo lea puede derivarla |
-
-Emparejar cuesta un gesto por sesión de Live y protege frente a agentes con terminal. Se revisará si
-Ableton ofrece almacenamiento seguro a los scripts.
+Hoy se empareja una vez por set: Live crea una instancia nueva del script al abrir otro proyecto. La
+investigación separa la confianza entre StudioMate y Live de la autorización por proyecto, y propone
+guardar la clave en la memoria del módulo de Python (script 0.3.1, sin instalar). Ver
+[investigación](PAIRING_RESEARCH.md). La app ya admite ese caso sin cambios.
 
 ## Siguientes pasos
 
-1. Pruebas físicas de bloqueo, conflicto, ⌘Z, límite y reconexión (ver
+1. Pruebas físicas de bloqueo, conflicto, ⌘Z, límite, reconexión y cambio de set (ver
    [estado actual](../roadmap/CURRENT_STATUS.md)).
-2. Instalar el script 0.3.0 (con autorización) y verificar en Live las operaciones nuevas antes de
-   hacerlas elegibles para autorización temporal.
+2. Verificar en Live las operaciones nuevas del script 0.3.0 antes de hacerlas elegibles para
+   autorización temporal.
+3. Decidir si se instala el script 0.3.1 con confianza persistente
+   ([investigación](PAIRING_RESEARCH.md)).

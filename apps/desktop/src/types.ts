@@ -4,6 +4,11 @@ export type Rule = 'auto' | 'ask' | 'block';
 export type Profile = 'observer' | 'assisted' | 'custom' | 'creative';
 export type Target = 'simulator' | 'ableton';
 export type WriteState = 'none' | 'locked' | 'read-only' | 'ask' | 'autonomy';
+/** What StudioMate can do with Live right now, as the trusted process sees it. */
+export type LinkState =
+  'none' | 'disconnected' | 'read-only' | 'needs-pairing' | 'ready' | 'locked';
+/** Why a pairing that existed stopped working. */
+export type PairingLoss = 'set-changed' | 'live-restarted' | 'live-forgot' | 'locked';
 export type Category =
   'transport' | 'tracks' | 'clips' | 'instruments' | 'effects' | 'mixer' | 'destructive';
 
@@ -16,6 +21,9 @@ export interface Status {
   canWrite?: boolean;
   paired?: boolean;
   writes: WriteState;
+  link: LinkState;
+  pairingLost: PairingLoss | null;
+  readOnlyReason: 'script-read-only' | 'script-outdated' | null;
   error: string | null;
 }
 
@@ -135,6 +143,23 @@ export interface PlanStep {
   error?: { code: string; message: string };
 }
 
+/** Why a whole plan cannot run now: the app chooses the words and the action. */
+export interface PlanBlocker {
+  code: 'NOT_PAIRED' | 'WRITES_LOCKED' | 'DISCONNECTED' | 'READ_ONLY';
+  reason: string | null;
+}
+
+export interface PlanReview {
+  reason: 'session-changed';
+  differences: {
+    stepId: string;
+    field: string;
+    was: ChangePreview['before'];
+    now: ChangePreview['before'];
+  }[];
+  newIssues: { stepId: string; issue: string }[];
+}
+
 export interface Plan {
   id: string;
   goal: string;
@@ -145,6 +170,9 @@ export interface Plan {
   status: PlanStatus;
   resources: { newTracks: number; newScenes: number; newClips: number; trackLimit: number | null };
   ready: boolean;
+  blocker: PlanBlocker | null;
+  review?: PlanReview;
+  resumedFrom?: { planId: string; confirmed: string[]; repeated: string[] };
 }
 
 export interface HistoryEntry {

@@ -2,15 +2,20 @@
 import { computed, ref } from 'vue';
 import { t } from '../i18n';
 import {
+  blockerNotice,
   changeRow,
   fieldLabel,
+  guidanceFor,
   isPrimaryField,
   issueLabel,
   operationLabel,
   valueLabel,
 } from '../labels';
 import { useActivityStore } from '../stores/activity';
+import { useChatStore } from '../stores/chat';
+import { usePermissionsStore } from '../stores/permissions';
 import { useStudioStore } from '../stores/studio';
+import { useUiStore, type SettingsSection } from '../stores/ui';
 import type { PlanStep } from '../types';
 import StepEditor from './StepEditor.vue';
 
@@ -22,6 +27,9 @@ const props = defineProps<{ planId: string }>();
 
 const activity = useActivityStore();
 const studio = useStudioStore();
+const chat = useChatStore();
+const permissions = usePermissionsStore();
+const ui = useUiStore();
 
 const showDetails = ref(false);
 const editingStep = ref<string | null>(null);
@@ -31,6 +39,31 @@ const busy = computed(() => activity.isBusy(props.planId));
 const isDraft = computed(() => plan.value?.status === 'draft');
 const included = computed(() => plan.value?.steps.filter((step) => !step.excluded) ?? []);
 const blocked = computed(() => included.value.filter((step) => step.issues.length > 0));
+/** What stops the whole plan now (no pairing, lock...), with the one action that fixes it. */
+const blocker = computed(() =>
+  isDraft.value && plan.value?.blocker
+    ? blockerNotice(plan.value.blocker.code, plan.value.blocker.reason)
+    : null,
+);
+const canApprove = computed(() => Boolean(plan.value?.ready) && !plan.value?.blocker);
+/** What is different in the set the plan was checked against again. */
+const review = computed(() => {
+  const value = isDraft.value ? plan.value?.review : undefined;
+  if (!value) return null;
+  return {
+    differences: value.differences.map((row) =>
+      t('plan.difference', {
+        field: fieldLabel(row.field),
+        was: valueLabel(row.field, row.was),
+        now: valueLabel(row.field, row.now),
+      }),
+    ),
+    issues: value.newIssues.map((row) => issueLabel(row.issue)),
+  };
+});
+const canResume = computed(
+  () => plan.value?.status === 'partial' || plan.value?.status === 'failed',
+);
 const tone = computed(() => {
   switch (plan.value?.status) {
     case 'draft':
@@ -92,6 +125,30 @@ async function approve(): Promise<void> {
   await activity.approvePlan(plan.value);
   await studio.refreshStudio();
 }
+
+/** A step's failure in words; the technical message stays in the details. */
+const stepError = (step: PlanStep): string =>
+  step.error ? guidanceFor(step.error.code, step.error.message).text : '';
+
+/** The blocker's action, done from the card: the conversation stays where it is. */
+async function runAction(action: string): Promise<void> {
+  if (action === 'pair') ui.openPairing = true;
+  else if (action === 'unlock') {
+    await permissions.unlock();
+    await studio.refreshStatus();
+    await activity.refreshPlan(props.planId);
+  } else if (action.startsWith('settings:')) {
+    ui.openSettings(action.slice('settings:'.length) as SettingsSection);
+  } else {
+    await studio.refreshStatus();
+    await activity.refreshPlan(props.planId);
+  }
+}
+
+async function resume(): Promise<void> {
+  const next = await activity.resumePlan(props.planId);
+  if (next) chat.showPlan(next.id);
+}
 </script>
 
 <template>
@@ -103,6 +160,13 @@ async function approve(): Promise<void> {
     </header>
 
     <h3>{{ plan.goal }}</h3>
+    <p v-if="isDraft && plan.resumedFrom" class="small muted">
+      {{ t('plan.resumed') }}
+      {{ t('plan.resumedConfirmed', { n: plan.resumedFrom.confirmed.length })
+      }}<template v-if="plan.resumedFrom.repeated.length"
+        >. {{ t('plan.resumedRepeated', { n: plan.resumedFrom.repeated.length }) }}</template
+      >
+    </p>
     <p class="small muted">
       {{ t('plan.stepsCount', { n: included.length })
       }}<template v-if="resources"> · {{ resources }}</template>
@@ -123,7 +187,7 @@ async function approve(): Promise<void> {
           <p v-for="issue in step.excluded ? [] : step.issues" :key="issue" class="small warn">
             {{ issueLabel(issue) }}
           </p>
-          <p v-if="step.error" class="small problem">{{ step.error.message }}</p>
+          <p v-if="step.error" class="small problem">{{ stepError(step) }}</p>
           <StepEditor
             v-if="editingStep === step.id"
             :args="step.args"
@@ -161,11 +225,31 @@ async function approve(): Promise<void> {
       {{ t('plan.blockedSteps', { n: blocked.length }) }}
     </p>
 
+    <div v-if="review" class="review small">
+      <p v-if="review.differences.length || review.issues.length">{{ t('plan.review') }}</p>
+      <p v-else>{{ t('plan.reviewSame') }}</p>
+      <ul v-if="review.differences.length || review.issues.length">
+        <li v-for="line in review.differences" :key="line">{{ line }}</li>
+        <li v-for="line in review.issues" :key="line" class="warn">{{ line }}</li>
+      </ul>
+      <p class="muted">{{ t('plan.reapprove') }}</p>
+    </div>
+    <div v-if="blocker" class="blocker" role="status">
+      <p>{{ blocker.text }}</p>
+      <button
+        v-if="blocker.action"
+        type="button"
+        class="primary small"
+        @click="runAction(blocker.action.action)"
+      >
+        {{ blocker.action.label }}
+      </button>
+    </div>
     <div v-if="isDraft" class="actions">
       <button
         type="button"
         class="primary"
-        :disabled="busy || !plan.ready"
+        :disabled="busy || !canApprove"
         @click="approve"
         @keydown.enter.prevent
       >
@@ -186,15 +270,20 @@ async function approve(): Promise<void> {
         {{ t('cards.details') }}
       </button>
     </div>
-    <button
-      v-else
-      type="button"
-      class="quiet small"
-      :aria-expanded="showDetails"
-      @click="showDetails = !showDetails"
-    >
-      {{ t('cards.details') }}
-    </button>
+    <div v-else class="actions">
+      <button v-if="canResume" type="button" :disabled="busy" @click="resume">
+        {{ t('plan.resume') }}
+      </button>
+      <button
+        type="button"
+        class="quiet small"
+        :aria-expanded="showDetails"
+        @click="showDetails = !showDetails"
+      >
+        {{ t('cards.details') }}
+      </button>
+    </div>
+    <p v-if="canResume" class="small muted">{{ t('plan.resumeHint') }}</p>
 
     <div v-if="showDetails" class="details small">
       <p>{{ t('plan.detailsOrder') }}</p>
@@ -206,6 +295,7 @@ async function approve(): Promise<void> {
             {{ fieldLabel(row.field) }} {{ valueLabel(row.field, row.before) }} →
             {{ valueLabel(row.field, row.after) }};
           </span>
+          <span v-if="step.error" class="muted"> ({{ step.error.message }})</span>
         </li>
       </ul>
     </div>
@@ -324,6 +414,40 @@ async function approve(): Promise<void> {
 
 .warn {
   color: var(--attention);
+}
+
+.blocker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--attention-soft);
+  color: var(--attention);
+}
+
+.blocker p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+
+.review {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+.review p,
+.review ul {
+  margin: 0;
+}
+
+.review ul {
+  padding-left: 18px;
 }
 
 .problem {

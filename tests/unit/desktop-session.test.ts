@@ -96,7 +96,7 @@ describe('StudioMate Desktop session', () => {
       code: 'NOT_FOUND',
     });
     expect(await session.execute('set_tempo', { tempo: 99 }, 'manual')).toMatchObject({
-      error: { code: 'PERMISSION_DENIED' },
+      error: { code: 'WRITES_LOCKED' },
     });
     expect(await tempo()).toBe(120);
   });
@@ -374,6 +374,17 @@ describe('built-in assistant', () => {
     expect(asked.proposals).toHaveLength(0);
     expect(asked.plans).toHaveLength(1);
     expect(await tempo()).toBe(120);
+  });
+
+  it('stops with fixed words when Live does not answer, instead of guessing a cause', async () => {
+    await session.connect('simulator');
+    simulator.disconnect();
+    const { factory, seen } = scripted([[call('get_transport_state')]], ['No tienes permisos.']);
+    const turn = await send(new Assistant(session, directory, factory), '¿A qué tempo estoy?');
+    expect(turn.activity).toMatchObject([{ name: 'get_transport_state', ok: false }]);
+    expect(turn.reply).toContain('Live no responde');
+    expect(turn.reply).not.toMatch(/permiso/i);
+    expect(seen).toHaveLength(1);
   });
 
   it('reads a plan sent as JSON text and still validates it', async () => {

@@ -25,6 +25,9 @@ const DESKTOP_INSTRUCTIONS = [
   'For two or more changes use propose_plan: the person approves the plan once.',
   'Only one single change can wait for approval at a time; BUSY means another one is waiting.',
   'Never claim a change happened unless get_request_status says applied.',
+  'NOT_PAIRED, WRITES_LOCKED and SESSION_CHANGED are shown to the person in StudioMate Desktop',
+  'with what to do: tell them to look at the app; do not guess other causes.',
+  'A plan with a "blocker" waits for the person to fix it there; then it can be approved.',
 ].join(' ');
 
 /** Runs one operation: the local executor, or StudioMate Desktop through its socket. */
