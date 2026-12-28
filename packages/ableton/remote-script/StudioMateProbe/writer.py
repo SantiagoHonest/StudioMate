@@ -22,6 +22,7 @@ import time
 from .bridge import BridgeError
 
 PAIRING_SECONDS = 120
+REPAINT_SECONDS = 1.0
 CODE_ATTEMPTS = 3
 FAILED_PAIRINGS_ALLOWED = 3
 MAX_CHANGE_SECONDS = 60
@@ -87,10 +88,25 @@ class Writer(object):
             "word": word,
             "expires": time.monotonic() + PAIRING_SECONDS,
             "attempts": 0,
+            # Kept only to repaint the status bar, which other Live messages overwrite.
+            # No method returns it and it goes when the pairing ends.
+            "message": "StudioMate: codigo de emparejamiento %s %s   palabra: %s"
+            % (code[:3], code[3:], word.upper()),
+            "shown": None,  # monotonic time of the last repaint
         }
-        # The status bar is the only place the code exists outside this function.
-        self._show("StudioMate: codigo de emparejamiento %s  (%s)" % (code, word))
+        self.tick()
         return {"word": word, "expiresIn": PAIRING_SECONDS}
+
+    def tick(self):
+        """Called on every display update: keeps the code readable while the pairing lasts."""
+        if self._pairing is None:
+            return
+        now = time.monotonic()
+        if self._pending() is None:
+            self._show("StudioMate: el codigo caduco. Pulsa Emparejar otra vez en la app.")
+        elif self._pairing["shown"] is None or now - self._pairing["shown"] >= REPAINT_SECONDS:
+            self._pairing["shown"] = now
+            self._show(self._pairing["message"])
 
     def pair_finish(self, connection_id, params):
         pairing = self._pending()
@@ -130,6 +146,7 @@ class Writer(object):
         return {"locked": True}
 
     def _pending(self):
+        """The pairing in progress, or None once it has expired."""
         if self._pairing is not None and time.monotonic() > self._pairing["expires"]:
             self._pairing = None
         return self._pairing

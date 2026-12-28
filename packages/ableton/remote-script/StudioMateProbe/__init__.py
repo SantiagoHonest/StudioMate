@@ -87,6 +87,8 @@ class StudioMateProbe(ControlSurface):
 
     def update_display(self):
         ControlSurface.update_display(self)
+        if self._writer is not None:
+            self._writer.tick()
         if self._bridge is None:
             self._ticks += 1
             if self._ticks % RETRY_TICKS == 0:

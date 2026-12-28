@@ -34,9 +34,9 @@ async function startFakeLive(...flags: string[]) {
 /** The person reads the code in Live's status bar. */
 async function codeShownInLive(): Promise<string> {
   const lines = (await readFile(statusBar(), 'utf8')).trim().split('\n');
-  const code = /codigo de emparejamiento (\d{6})/.exec(lines.at(-1) ?? '')?.[1];
-  if (!code) throw new Error('Live showed no code');
-  return code;
+  const shown = /codigo de emparejamiento (\d{3}) (\d{3})/.exec(lines.at(-1) ?? '');
+  if (!shown) throw new Error('Live showed no code');
+  return `${shown[1]}${shown[2]}`;
 }
 
 async function stop(child: ChildProcess, signal: NodeJS.Signals) {
@@ -221,9 +221,20 @@ describe('pairing and signed changes (fake Live)', () => {
       await executor.execute('get_live_set', {}),
       await rawExchange(await request({ method: 'pair_status' })),
     ]);
-    expect(replies).not.toContain(code);
-    expect(liveLog).not.toContain(code);
-    expect(await readFile(join(home, 'probe-status.json'), 'utf8')).not.toContain(code);
+    const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+    for (const text of [
+      replies,
+      liveLog,
+      await readFile(join(home, 'probe-status.json'), 'utf8'),
+    ]) {
+      expect(text).not.toContain(code);
+      expect(text).not.toContain(spaced);
+    }
+
+    // Other Live messages overwrite the status bar, so the code is shown again every second.
+    await sleep(1_300);
+    const repaints = (await readFile(statusBar(), 'utf8')).split(spaced).length - 1;
+    expect(repaints).toBeGreaterThanOrEqual(2);
 
     // A pairing belongs to the connection that started it.
     await expect(other.finishPairing(code, signal())).rejects.toMatchObject({ code: 'NOT_FOUND' });
