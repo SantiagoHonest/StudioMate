@@ -1,6 +1,7 @@
 # Estado actual (2026-12-28, fase 04)
 
-Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABILITY_MATRIX.md).
+Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABILITY_MATRIX.md). Auditoría
+profesional, techo técnico de Ableton y hoja de ruta: [docs/professional](../professional/EXECUTIVE_SUMMARY.md).
 
 ## Qué está probado y dónde
 
@@ -9,8 +10,8 @@ Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABI
 | Lectura: estado, pistas, dispositivos, parámetros, notas, navegador | ✔ (Live 12.4.17 Lite) | ✔ | Sets grandes |
 | Emparejamiento por código en la barra de estado | ✔ | ✔ | — |
 | Tempo, pista MIDI, clip vacío (script 0.2.0) | ✔ aprobados desde el chat; clip deshecho con ⌘Z | ✔ | Pruebas físicas de §1 (abajo) |
-| 24 operaciones nuevas en `changes.py` (script 0.3.0) | Instalado; aún sin probarlas | 17 ✔ con el script real y Live falso; todas ✔ en simulador | E1–E5 de [validación](../testing/WRITE_VALIDATION.md) |
-| Planes: revisar, editar, excluir, aprobar una vez, cancelar, ver resultados | Plan E1 propuesto y aprobado; falló el primer paso porque se abrió otro set después de emparejar (ver abajo) | ✔ (criterio de éxito completo) | Repetir E1 |
+| 24 operaciones nuevas en `changes.py` (script 0.3.0) | ✔ en Live: `set_track_arm`, `load_instrument`, `add_notes_to_clip`, `fire_clip` (E1 y E2) | 17 ✔ con el script real y Live falso; todas ✔ en simulador | Las 20 restantes; E3–E5 de [validación](../testing/WRITE_VALIDATION.md) |
+| Planes: revisar, editar, excluir, aprobar una vez, cancelar, ver resultados | ✔ E1 y E2 completados desde el chat con `qwen3.5:9b` (2026-12-28). En E2, audio entrecortado y aviso falso «Ableton no responde» durante la carga del piano ([análisis](../professional/CURRENT_CAPABILITIES.md)) | ✔ (criterio de éxito completo) | Lecturas tolerantes a cargas largas (M0) |
 | Ciclo de vida: otro set, reinicio, emparejamiento perdido, ejecución parcial | Incidente observado el 2026-12-28 | ✔ 6 pruebas con el script real y Live falso; interfaz ✔ | E6–E8 en Live |
 | Autorizaciones temporales, revocación, caducidad | No | ✔ | Probar en Live |
 | Clientes MCP → propuestas en Desktop (socket local) | No | ✔ (socket `0600`, origen «Claude Code», estado aplicado) | Probar con Claude Code / Codex reales |

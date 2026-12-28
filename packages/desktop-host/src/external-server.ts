@@ -11,7 +11,9 @@ import {
 } from '@studiomate/contracts';
 import type { StudioSession } from './session.js';
 
-const MAX_CLIENTS = 4;
+/** Open connections at once; each MCP process keeps at most 2, so several clients fit. */
+const MAX_CLIENTS = 8;
+const BUSY_MESSAGE = 'StudioMate Desktop is answering other requests: try again in a moment';
 
 /**
  * Lets external clients (the MCP server that Claude Code, Codex or others start) send requests
@@ -51,10 +53,9 @@ export class ExternalServer {
   }
 
   private accept(socket: Socket): void {
-    if (this.clients >= MAX_CLIENTS) {
-      socket.destroy();
-      return;
-    }
+    // Over the limit the request is answered BUSY instead of dropped, so the client can tell
+    // "too many at once" from "the app is closed".
+    const busy = this.clients >= MAX_CLIENTS;
     this.clients++;
     socket.on('close', () => this.clients--);
     socket.on('error', () => socket.destroy());
@@ -69,7 +70,7 @@ export class ExternalServer {
       while ((index = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, index);
         buffer = buffer.slice(index + 1);
-        void this.answer(line).then((response) => {
+        void (busy ? Promise.resolve(busyAnswer(line)) : this.answer(line)).then((response) => {
           if (response && !socket.destroyed) socket.write(`${JSON.stringify(response)}\n`);
         });
       }
@@ -122,5 +123,19 @@ export class ExternalServer {
       case 'status':
         return this.session.requestStatus(request.requestId);
     }
+  }
+}
+
+function busyAnswer(line: string): LinkResponse | null {
+  const parsed = linkRequestSchema.safeParse(safeJson(line));
+  if (!parsed.success) return null;
+  return { id: parsed.data.id, ok: false, error: { code: 'BUSY', message: BUSY_MESSAGE } };
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }

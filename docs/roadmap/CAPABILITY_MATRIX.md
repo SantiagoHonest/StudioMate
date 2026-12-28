@@ -1,4 +1,6 @@
-# Matriz de capacidades (2026-12-27)
+# Matriz de capacidades (2026-12-28)
+
+Matriz profesional completa (153 capacidades, fuentes y casos de uso): `docs/professional/`.
 
 Qué hace cada operación y dónde está comprobada. «Live falso» significa el Remote Script real
 (Python, `changes.py` 0.3.0) contra un modelo de Live simulado en los tests del puente: prueba el
@@ -23,16 +25,17 @@ Todas (`get_studio_state`, `get_capabilities`, `get_live_set`, `list_tracks`,
 | --- | --- | --- | --- | --- | --- | --- |
 | Transporte | `set_tempo` | ✔ (0.2.0) | ✔ | ✔ | Sí | 97 → 100 aprobado desde el chat |
 | | `start_playback`, `stop_playback` | — | ✔ | ✔ | No | |
-| | `fire_clip` | — | ✔ | ✔ | No | |
+| | `fire_clip` | ✔ (0.3.0, E2) | ✔ | ✔ | No | |
 | | `fire_scene`, `set_song_loop` | — | — | ✔ | No | |
 | Pistas y escenas | `create_midi_track` | ✔ (0.2.0) | ✔ | ✔ | Sí | Respeta el límite de pistas de la edición |
 | | `create_audio_track`, `rename_track`, `select_track`, `duplicate_scene` | — | — | ✔ | No | |
-| | `set_track_color`, `set_track_arm`, `create_scene` | — | ✔ | ✔ | No | |
+| | `set_track_arm` | ✔ (0.3.0, E1) | ✔ | ✔ | No | |
+| | `set_track_color`, `create_scene` | — | ✔ | ✔ | No | |
 | Clips y MIDI | `create_empty_midi_clip` | ✔ (0.2.0) | ✔ | ✔ | Sí | Solo en hueco libre (si no, CONFLICT) |
-| | `add_notes_to_clip` | — | ✔ | ✔ | No | Solo en clips sin notas; nunca edita ni borra material existente |
+| | `add_notes_to_clip` | ✔ (0.3.0, E2) | ✔ | ✔ | No | Solo en clips sin notas; nunca edita ni borra material existente |
 | | `transform_clip_copy` | — | ✔ | ✔ | No | Transporta, invierte o cambia velocidad **sobre una copia** en un hueco libre; el original queda igual (test) |
 | | `duplicate_clip`, `set_clip_loop` | — | ✔ | ✔ | No | |
-| Instrumentos | `load_instrument` | — | ✔ | ✔ | No | Solo instrumentos nativos del navegador; se niega a sustituir un instrumento existente |
+| Instrumentos | `load_instrument` | ✔ (0.3.0, E2) | ✔ | ✔ | No | Solo instrumentos nativos del navegador; se niega a sustituir un instrumento existente |
 | | `set_device_parameter` | — | ✔ | ✔ | No | Rango del parámetro comprobado |
 | Efectos | `insert_effect` | — | — | ✔ | No | Solo efectos nativos; sin plugins externos |
 | Mezcla | `set_track_volume`, `set_track_pan`, `set_track_mute` | — | ✔ | ✔ | No | |
@@ -46,8 +49,8 @@ Live y se añade a `LIVE_AUTO_ELIGIBLE` (`packages/core/src/policy.ts`).
 
 | Función | Live | Sim |
 | --- | --- | --- |
-| Plan del criterio de éxito (85 BPM, 4 pistas, 4 clips de 8 compases, armar Piano) | Pendiente de repetir con el chat nuevo | ✔ (test; `qwen3.5:9b` 3/3 con `prepare_session`) |
-| E2: instrumento nativo, clip nuevo con acordes y lanzarlo | Pendiente | ✔ (test; `qwen3.5:9b` 3/3 con `prepare_clip`) |
+| Plan del criterio de éxito (85 BPM, 4 pistas, 4 clips de 8 compases, armar Piano) | ✔ 2026-12-28 (chat interno, `qwen3.5:9b`) | ✔ (test; `qwen3.5:9b` 3/3 con `prepare_session`) |
+| E2: instrumento nativo, clip nuevo con acordes y lanzarlo | ✔ 2026-12-28; audio entrecortado y aviso falso de «no responde» (ver `docs/professional/CURRENT_CAPABILITIES.md`) | ✔ (test; `qwen3.5:9b` 3/3 con `prepare_clip`) |
 | Pasos sobre un clip que crea el mismo plan (notas, lanzar, bucle) | — | ✔ (se comprueban contra el plan, no contra Live) |
 | Editar, excluir pasos o volver a validar invalida la aprobación (huella) | — | ✔ |
 | Se detiene en el primer fallo y muestra lo hecho; no deshace solo | — | ✔ |

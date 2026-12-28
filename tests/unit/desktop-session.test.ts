@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { desktopSocketPath } from '@studiomate/ableton';
 import {
   Assistant,
@@ -667,6 +668,63 @@ describe('external clients through StudioMate Desktop', () => {
       });
     } finally {
       server.stop();
+    }
+  });
+
+  // Reported with Claude: 8 parallel reads, the last ones failed as DISCONNECTED or hung.
+  it('answers many parallel reads from one client', async () => {
+    await session.connect('simulator');
+    const server = new ExternalServer(session);
+    await server.start();
+    try {
+      const link = new DesktopLink('Claude', directory);
+      const reads = Array.from({ length: 8 }, () =>
+        link.request({ kind: 'operation', operation: 'list_tracks', args: {} }),
+      );
+      const results = (await Promise.all(reads)) as { ok: boolean }[];
+      expect(results.every((result) => result.ok)).toBe(true);
+    } finally {
+      server.stop();
+    }
+  });
+
+  it('says BUSY, not "open the app", when Desktop has too many connections', async () => {
+    await session.connect('simulator');
+    const server = new ExternalServer(session);
+    await server.start();
+    const idle: Socket[] = [];
+    try {
+      for (let index = 0; index < 8; index++) {
+        const socket = createConnection({ path: desktopSocketPath(directory) });
+        await new Promise((resolve) => socket.once('connect', resolve));
+        idle.push(socket);
+      }
+      const link = new DesktopLink('Claude', directory);
+      await expect(
+        link.request({ kind: 'operation', operation: 'list_tracks', args: {} }),
+      ).rejects.toMatchObject({ code: 'BUSY' });
+    } finally {
+      for (const socket of idle) socket.destroy();
+      server.stop();
+    }
+  });
+
+  it('never leaves a request hanging when Desktop is closed or drops it', async () => {
+    const link = new DesktopLink('Claude', directory);
+    const closed = link.request({ kind: 'operation', operation: 'list_tracks', args: {} });
+    await expect(closed).rejects.toMatchObject({ code: 'DISCONNECTED' });
+    await expect(closed).rejects.toThrow('Open StudioMate Desktop');
+
+    // Something listening that closes without answering.
+    await mkdir(dirname(desktopSocketPath(directory)), { recursive: true });
+    const dropper = createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => dropper.listen(desktopSocketPath(directory), resolve));
+    try {
+      await expect(
+        link.request({ kind: 'operation', operation: 'list_tracks', args: {} }),
+      ).rejects.toMatchObject({ code: 'DISCONNECTED' });
+    } finally {
+      dropper.close();
     }
   });
 });
