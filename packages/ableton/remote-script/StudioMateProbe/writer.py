@@ -8,7 +8,7 @@ Authorization, checked here for every change, whoever sends it:
 3. Each change is signed with that key and bound to this Live session, an expiry, a unique id
    and the state the person approved. The transport token alone authorizes nothing.
 
-Only three changes exist: tempo, append an empty MIDI track, empty MIDI clip in a free slot.
+The changes themselves, each a named function with its own checks, live in changes.py.
 """
 
 from __future__ import absolute_import
@@ -20,6 +20,7 @@ import os
 import time
 
 from .bridge import BridgeError
+from .changes import NEEDS_STOPPED, Changes
 
 PAIRING_SECONDS = 120
 REPAINT_SECONDS = 1.0
@@ -27,11 +28,6 @@ CODE_ATTEMPTS = 3
 FAILED_PAIRINGS_ALLOWED = 3
 MAX_CHANGE_SECONDS = 60
 REMEMBERED_CHANGES = 256
-TEMPO_RANGE = (20.0, 999.0)
-MAX_CLIP_BEATS = 1024.0
-MAX_NAME = 64
-# Tracks Live allows per edition (audio and MIDI together); unknown editions are not limited here.
-TRACK_LIMITS = {"Lite": 8, "Intro": 16}
 # Shown with the code so the person can check that the app started this pairing.
 WORDS = (
     "ROBLE", "CIERVO", "LAGO", "FARO", "MIMBRE", "COMETA", "ARCE", "BRUMA",
@@ -67,6 +63,7 @@ class Writer(object):
         self._pairing = None
         self._failed_pairings = 0
         self._applied = []  # (request id, payload digest, result)
+        self._changes = Changes(song, application, track_id, self._variant)
 
     # --- Pairing ---
 
@@ -179,18 +176,14 @@ class Writer(object):
                 _require(applied_digest == digest, "CONFLICT", "requestId was used for another change")
                 return dict(result, replayed=True)
 
-        actions = {
-            "set_tempo": self._set_tempo,
-            "create_midi_track": self._create_midi_track,
-            "create_midi_clip": self._create_midi_clip,
-        }
-        _require(method in actions, "UNSUPPORTED", "Unknown change")
-        self._require_stopped()
+        action = self._changes.actions.get(method)
+        _require(action is not None, "UNSUPPORTED", "Unknown change")
+        self._require_ready(method, args)
 
         song = self._song()
         song.begin_undo_step()
         try:
-            result = actions[method](song, args)
+            result = action(song, args)
         finally:
             song.end_undo_step()
         self._applied = self._applied[-REMEMBERED_CHANGES:] + [(request_id, digest, result)]
@@ -200,62 +193,12 @@ class Writer(object):
         request_id = params.get("requestId")
         return {"applied": any(applied_id == request_id for applied_id, _, _ in self._applied)}
 
-    def _require_stopped(self):
+    def _require_ready(self, method, args):
         song = self._song()
-        _require(not song.is_playing, "CONFLICT", "Stop the transport first")
         recording = getattr(song, "record_mode", False) or getattr(song, "session_record", False)
-        _require(not recording, "CONFLICT", "Stop recording first")
-
-    # Every check runs in the same main-thread call that applies the change.
-
-    def _set_tempo(self, song, args):
-        tempo, expected = args.get("tempo"), args.get("expectedTempo")
-        low, high = TEMPO_RANGE
-        for value in (tempo, expected):
-            _require(isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high,
-                     "INVALID", "Tempo out of range")
-        _require(abs(song.tempo - expected) < 0.001, "CONFLICT", "The tempo changed in Live")
-        song.tempo = float(tempo)
-        return {"tempo": song.tempo}
-
-    def _create_midi_track(self, song, args):
-        expected_ids = args.get("expectedTrackIds")
-        name = args.get("name")
-        current = [self._track_id(track, "index-%d" % i) for i, track in enumerate(song.tracks)]
-        _require(expected_ids == current, "CONFLICT", "The tracks changed in Live")
-        _require(name is None or (isinstance(name, str) and 0 < len(name) <= MAX_NAME), "INVALID", "Invalid name")
-        limit = TRACK_LIMITS.get(self._variant())
-        _require(limit is None or len(current) < limit, "LIMIT", "This Live edition allows %s tracks" % limit)
-
-        index = len(current)
-        song.create_midi_track(index)
-        created_track = song.tracks[index]
-        if name is not None:
-            created_track.name = name
-        return {"trackId": self._track_id(created_track, "index-%d" % index), "index": index}
-
-    def _create_midi_clip(self, song, args):
-        track_id, slot_index, beats = args.get("trackId"), args.get("slotIndex"), args.get("lengthBeats")
-        name = args.get("name")
-        _require(isinstance(slot_index, int) and not isinstance(slot_index, bool) and slot_index >= 0,
-                 "INVALID", "slotIndex must be a non-negative integer")
-        _require(isinstance(beats, (int, float)) and 0 < beats <= MAX_CLIP_BEATS, "INVALID", "Invalid length")
-        _require(name is None or (isinstance(name, str) and 0 < len(name) <= MAX_NAME), "INVALID", "Invalid name")
-        tracks = [t for i, t in enumerate(song.tracks) if self._track_id(t, "index-%d" % i) == track_id]
-        _require(len(tracks) == 1, "NOT_FOUND", "Track not found")
-        track = tracks[0]
-        _require(getattr(track, "has_midi_input", False) and not getattr(track, "is_foldable", False),
-                 "CONFLICT", "MIDI clips can only be created on MIDI tracks")
-        slots = list(track.clip_slots)
-        _require(slot_index < len(slots), "NOT_FOUND", "Clip slot not found")
-        slot = slots[slot_index]
-        _require(not slot.has_clip, "CONFLICT", "That clip slot is not empty")
-
-        slot.create_clip(float(beats))
-        created_clip = slot.clip
-        if name is not None:
-            created_clip.name = name
-        return {"trackId": track_id, "slotIndex": slot_index, "lengthBeats": created_clip.length}
+        stopping = method == "transport" and args.get("action") == "stop"
+        _require(not recording or stopping, "CONFLICT", "Stop recording first")
+        _require(not (song.is_playing and method in NEEDS_STOPPED), "CONFLICT", "Stop the transport first")
 
     def _variant(self):
         try:

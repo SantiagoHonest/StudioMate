@@ -2,18 +2,30 @@ import { StudioMateError } from '@studiomate/contracts';
 import { PROFILES, RULES, WRITE_OPERATIONS } from '@studiomate/core';
 import * as z from 'zod/v4';
 import type { Assistant } from './assistant.js';
-import { clientExamples, PROVIDERS } from './connections.js';
-import type { OllamaClient } from './ollama.js';
+import { clientExamples } from './connections.js';
+import { SHARE_LEVELS } from './provider-settings.js';
+import { PROVIDER_IDS } from './providers.js';
 import type { StudioSession } from './session.js';
 
 const none = z.strictObject({});
 const requestId = z.strictObject({ requestId: z.string().max(128) });
+const planId = z.strictObject({ planId: z.string().max(64) });
+/** Added by the app from the keychain for this one call; the host never stores it. */
+const credential = z.strictObject({
+  key: z.string().max(512),
+  baseUrl: z.string().max(256).nullable().optional(),
+});
+
+const withoutUndefined = <T extends Record<string, unknown>>(value: T) =>
+  Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
 
 /**
  * Closed list of what the interface can ask for. There is no generic command, no path and no
  * shell: each entry maps to one method of the session.
  */
-export function createMethods(session: StudioSession, assistant: Assistant, ollama: OllamaClient) {
+export function createMethods(session: StudioSession, assistant: Assistant) {
   return {
     status: method(none, () => session.status()),
     connect: method(z.strictObject({ target: z.enum(['simulator', 'ableton']) }), ({ target }) =>
@@ -49,40 +61,93 @@ export function createMethods(session: StudioSession, assistant: Assistant, olla
       }),
       ({ operation, args }) => session.execute(operation, args, 'manual'),
     ),
+    trackDetails: method(z.strictObject({ trackId: z.string().max(64) }), ({ trackId }) =>
+      session.trackDetails(trackId),
+    ),
+    grant: method(
+      z.strictObject({
+        operations: z.array(z.enum(WRITE_OPERATIONS)).min(1).max(WRITE_OPERATIONS.length),
+        minutes: z.int().min(1).max(240).nullable(),
+      }),
+      ({ operations, minutes }) => session.grant(operations, minutes),
+    ),
+    revokeGrant: method(z.strictObject({ id: z.string().max(64) }), ({ id }) =>
+      session.revokeGrant(id),
+    ),
     proposals: method(none, () => session.listProposals()),
     approve: method(requestId, ({ requestId: id }) => session.approve(id)),
     reject: method(requestId, ({ requestId: id }) => {
       session.reject(id);
     }),
-    previewPlan: method(
+    plans: method(none, () => session.listPlans()),
+    planEdit: method(
       z.strictObject({
-        steps: z
-          .array(
-            z.strictObject({
-              operation: z.string().max(64),
-              args: z.record(z.string(), z.unknown()),
-            }),
-          )
-          .max(10),
+        planId: z.string().max(64),
+        stepId: z.string().max(64),
+        args: z.record(z.string().max(64), z.unknown()).optional(),
+        excluded: z.boolean().optional(),
       }),
-      ({ steps }) => session.previewPlan(steps),
+      ({ planId, stepId, args, excluded }) =>
+        session.editPlan(planId, {
+          stepId,
+          ...(args ? { args } : {}),
+          ...(excluded === undefined ? {} : { excluded }),
+        }),
     ),
+    planRefresh: method(planId, ({ planId: id }) => session.refreshPlan(id)),
+    planApprove: method(
+      z.strictObject({ planId: z.string().max(64), fingerprint: z.string().max(128) }),
+      ({ planId: id, fingerprint }) => session.approvePlan(id, fingerprint),
+    ),
+    planCancel: method(planId, ({ planId: id }) => {
+      session.cancelPlan(id);
+    }),
     history: method(none, () => session.getHistory()),
-    scriptStatus: method(none, () => session.scriptStatus()),
-    installScript: method(none, () => session.installReadOnlyScript()),
-    uninstallScript: method(none, () => session.uninstallScript()),
-    restoreScript: method(none, () => session.restoreScript()),
-    connections: method(none, () => ({ ...clientExamples(), providers: PROVIDERS })),
-    ollamaModels: method(none, () => ollama.models()),
+    scriptStatus: method(none, () => session.scripts.status()),
+    scriptInstall: method(z.strictObject({ withWrites: z.boolean() }), ({ withWrites }) =>
+      session.scripts.install(withWrites),
+    ),
+    scriptUninstall: method(none, () => session.scripts.uninstall()),
+    scriptRestore: method(z.strictObject({ backup: z.string().max(64).optional() }), ({ backup }) =>
+      session.scripts.restore(backup),
+    ),
+    connections: method(none, () => clientExamples()),
+    assistantSettings: method(none, () => assistant.getSettings()),
+    providerUpdate: method(
+      z.strictObject({
+        provider: z.enum(PROVIDER_IDS),
+        enabled: z.boolean().optional(),
+        share: z.enum(SHARE_LEVELS).optional(),
+        model: z.string().max(128).nullable().optional(),
+        acceptCost: z.boolean().optional(),
+      }),
+      ({ provider, ...change }) => assistant.updateProvider(provider, withoutUndefined(change)),
+    ),
+    providerSelect: method(z.strictObject({ provider: z.enum(PROVIDER_IDS) }), ({ provider }) =>
+      assistant.select(provider),
+    ),
+    providerModels: method(
+      z.strictObject({ provider: z.enum(PROVIDER_IDS), credential: credential.optional() }),
+      ({ provider, credential: key }) => assistant.models(provider, key),
+    ),
     assistantSend: method(
-      z.strictObject({ model: z.string().min(1).max(128), text: z.string().min(1).max(2_000) }),
-      async ({ model, text }) => {
-        const { policy } = session.getPolicy();
+      z.strictObject({
+        provider: z.enum(PROVIDER_IDS),
+        model: z.string().min(1).max(128),
+        text: z.string().min(1).max(4_000),
+        turnId: z.string().max(64),
+        trackId: z.string().max(64).nullable().optional(),
+        credential: credential.optional(),
+      }),
+      async (request) => {
         const status = await session.status();
         if (!status.target) throw new StudioMateError('DISCONNECTED', 'Choose a target first');
-        return assistant.send(model, text, policy, status.simulated ? 'simulator' : 'live');
+        return assistant.send(request);
       },
     ),
+    assistantCancel: method(none, () => {
+      assistant.cancel();
+    }),
     assistantReset: method(none, () => {
       assistant.reset();
     }),

@@ -18,18 +18,8 @@ export const pairBeginSchema = z.object({ word: z.string(), expiresIn: count });
 export const pairFinishSchema = z.object({ keyId: z.string(), sessionId: z.string() });
 export const lockSchema = z.object({ locked: z.literal(true) });
 export const appliedSchema = z.object({ applied: z.boolean() });
-export const tempoChangeSchema = z.object({ tempo: z.number(), replayed: z.boolean() });
-export const trackChangeSchema = z.object({
-  trackId: z.string(),
-  index: count,
-  replayed: z.boolean(),
-});
-export const clipChangeSchema = z.object({
-  trackId: z.string(),
-  slotIndex: count,
-  lengthBeats: z.number(),
-  replayed: z.boolean(),
-});
+/** Every change answers with a small object; the core reads the set again to verify it. */
+export const changeSchema = z.record(z.string(), z.unknown());
 
 export const overviewSchema = z.object({
   tempo: z.number(),
@@ -38,6 +28,12 @@ export const overviewSchema = z.object({
   isPlaying: z.boolean(),
   isRecording: z.boolean().optional(),
   setId: z.string().optional(),
+  songTime: z.number().nullable().optional(),
+  loop: z
+    .object({ enabled: z.boolean(), start: z.number(), length: z.number() })
+    .nullable()
+    .optional(),
+  selectedTrackId: z.string().nullable().optional(),
   trackCount: count,
   sceneCount: count,
   returnTrackCount: count,
@@ -51,12 +47,32 @@ const summary = z.object({
   name: z.string(),
   type: z.enum(['midi', 'audio', 'group', 'return', 'master']),
   instruments: z.array(z.string()),
+  color: z.string().nullable().optional(),
+  mute: z.boolean().nullable().optional(),
+  solo: z.boolean().nullable().optional(),
+  arm: z.boolean().nullable().optional(),
 });
 
 export const trackPageSchema = z.object({ total: count, tracks: z.array(summary) });
 
 export const trackSchema = summary.extend({
-  clips: z.array(z.object({ slotIndex: count, name: z.string(), lengthBeats: z.number() })),
+  clips: z.array(
+    z.object({
+      slotIndex: count,
+      name: z.string(),
+      lengthBeats: z.number(),
+      isMidi: z.boolean().optional(),
+      isPlaying: z.boolean().optional(),
+    }),
+  ),
+  mixer: z
+    .object({
+      volume: z.string().nullable(),
+      pan: z.string().nullable(),
+      sends: z.array(z.object({ index: count, name: z.string(), display: z.string().nullable() })),
+    })
+    .nullable()
+    .optional(),
   devices: z.array(
     z.object({
       index: count,
@@ -77,6 +93,21 @@ export const parameterPageSchema = z.object({
       value: z.number().nullable(),
       min: z.number().nullable(),
       max: z.number().nullable(),
+      display: z.string().nullable().optional(),
+      isQuantized: z.boolean().optional(),
+      items: z.array(z.string()).optional(),
+    }),
+  ),
+});
+
+export const searchSchema = z.object({
+  truncated: z.boolean(),
+  matches: z.array(
+    z.object({
+      path: z.array(count),
+      name: z.string(),
+      isLoadable: z.boolean(),
+      isDevice: z.boolean(),
     }),
   ),
 });

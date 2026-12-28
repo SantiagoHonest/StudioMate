@@ -1,0 +1,113 @@
+import { chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { createServer, type Server, type Socket } from 'node:net';
+import { dirname } from 'node:path';
+import { desktopSocketPath } from '@studiomate/ableton';
+import {
+  LINK_MAX_LINE_BYTES,
+  linkRequestSchema,
+  StudioMateError,
+  type LinkRequest,
+  type LinkResponse,
+} from '@studiomate/contracts';
+import type { StudioSession } from './session.js';
+
+const MAX_CLIENTS = 4;
+
+/**
+ * Lets external clients (the MCP server that Claude Code, Codex or others start) send requests
+ * to the running app. A Unix socket readable only by this user; no port. What arrives is
+ * treated as external: it never runs automatically on real Live and the person sees where
+ * it came from. The client name is what the client says, shown as such, never trusted.
+ */
+export class ExternalServer {
+  private server: Server | null = null;
+  private clients = 0;
+
+  constructor(private readonly session: StudioSession) {}
+
+  start(): void {
+    const path = desktopSocketPath(this.session.directory);
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    rmSync(path, { force: true }); // a stale socket from a previous run
+    this.server = createServer((socket) => this.accept(socket));
+    this.server.listen({ path }, () => chmodSync(path, 0o600));
+  }
+
+  stop(): void {
+    this.server?.close();
+    this.server = null;
+    rmSync(desktopSocketPath(this.session.directory), { force: true });
+  }
+
+  private accept(socket: Socket): void {
+    if (this.clients >= MAX_CLIENTS) {
+      socket.destroy();
+      return;
+    }
+    this.clients++;
+    socket.on('close', () => this.clients--);
+    socket.on('error', () => socket.destroy());
+    let buffer = '';
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      if (buffer.length > LINK_MAX_LINE_BYTES) {
+        socket.destroy();
+        return;
+      }
+      let index: number;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        void this.answer(line).then((response) => {
+          if (response && !socket.destroyed) socket.write(`${JSON.stringify(response)}\n`);
+        });
+      }
+    });
+  }
+
+  private async answer(line: string): Promise<LinkResponse | null> {
+    let request: LinkRequest;
+    try {
+      request = linkRequestSchema.parse(JSON.parse(line));
+    } catch {
+      return null;
+    }
+    try {
+      return { id: request.id, ok: true, result: await this.run(request) };
+    } catch (error) {
+      const known = error instanceof StudioMateError;
+      return {
+        id: request.id,
+        ok: false,
+        error: {
+          code: known ? error.code : 'INTERNAL',
+          message: known ? error.message : 'Unexpected error',
+        },
+      };
+    }
+  }
+
+  private async run(request: LinkRequest): Promise<unknown> {
+    const client = request.client.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40) || 'MCP';
+    switch (request.kind) {
+      case 'operation':
+        return this.session.execute(request.operation, request.args, 'external', client);
+      case 'plan': {
+        const plan = await this.session.proposePlan(
+          request.goal,
+          request.steps,
+          'external',
+          client,
+        );
+        return {
+          planId: plan.id,
+          status: 'waiting for the person to review and approve it in StudioMate Desktop',
+          ready: plan.ready,
+          steps: plan.steps.map(({ id, operation, issues }) => ({ id, operation, issues })),
+        };
+      }
+      case 'status':
+        return this.session.requestStatus(request.requestId);
+    }
+  }
+}

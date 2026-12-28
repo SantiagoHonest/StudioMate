@@ -13,7 +13,8 @@ import { RequestLedger } from './idempotency.js';
 import { PROPOSAL_LIFETIME_MS, type ProposalRepository } from './approvals.js';
 import { hashFingerprint, type Journal } from './journal.js';
 import { assertConfirmed, type ConfirmDestructive } from './permissions.js';
-import { decide, policyForMode, type Decision, type Policy } from './policy.js';
+import { decide, isWriteOperation, policyForMode, type Decision, type Policy } from './policy.js';
+import { tracksOf } from './write-specs.js';
 import { previewChange, checkPreconditions } from './preview.js';
 import { RateLimiter } from './rate-limiter.js';
 
@@ -49,6 +50,17 @@ export interface ExecutorOptions {
   /** Where the person approves, told to the caller when a change waits. */
   approvalHint?: string;
   now?: () => number;
+}
+
+/** Who asks, as known by the trusted caller (never by the model). */
+export interface ExecuteContext {
+  /** External clients (MCP through StudioMate Desktop) are never automatic on real Live. */
+  origin?: 'app' | 'external';
+  /**
+   * The person already approved this exact change as part of a plan in StudioMate Desktop.
+   * Only the desktop session sets it; "block" rules and locks still apply.
+   */
+  preApproved?: boolean;
 }
 
 export interface Envelope {
@@ -90,7 +102,12 @@ export class Executor {
     this.limiter = new RateLimiter(options.maxWritesPerMinute ?? 60);
   }
 
-  async execute(operation: string, args: unknown, signal?: AbortSignal): Promise<OperationResult> {
+  async execute(
+    operation: string,
+    args: unknown,
+    signal?: AbortSignal,
+    request: ExecuteContext = {},
+  ): Promise<OperationResult> {
     const { kind, name } = this.options.adapter.info;
     const envelope: Envelope = {
       operationId: randomUUID(),
@@ -103,7 +120,8 @@ export class Executor {
     try {
       const definition = this.findOperation(operation);
       const name = operation as OperationName;
-      this.assertAllowed(await this.decision(name, {}, signal));
+      // Blocked operations stop before their arguments are even read.
+      this.assertAllowed(await this.decision(name, null, signal, request));
       const input = this.parseInput(definition, args);
       requestId = typeof input.requestId === 'string' ? input.requestId : null;
 
@@ -113,9 +131,9 @@ export class Executor {
         result = { data: await run(), replayed: false };
       } else {
         // Checked again with the target track, now that the arguments are known.
-        const { rule } = this.assertAllowed(await this.decision(name, input, signal));
+        const { rule } = this.assertAllowed(await this.decision(name, input, signal, request));
         result = await this.ledger.run(requestId, fingerprintOf(operation, input), () =>
-          this.write(name, definition, input, rule, run, signal),
+          this.write(name, definition, input, rule, run, signal, request),
         );
       }
       const { data, replayed } = result;
@@ -139,21 +157,30 @@ export class Executor {
   /** The policy decision for this request; reading the target track never changes it. */
   private async decision(
     operation: OperationName,
-    input: Record<string, unknown>,
-    signal: AbortSignal | undefined,
+    input: Record<string, unknown> | null,
+    clientSignal: AbortSignal | undefined,
+    { origin = 'app' }: ExecuteContext,
   ): Promise<Decision> {
     const { adapter } = this.options;
-    if (OPERATIONS[operation].effect === 'read') return { rule: 'auto', reason: 'read' };
+    if (!isWriteOperation(operation)) return { rule: 'auto', reason: 'read' };
     if (adapter.info.kind === 'live' && !this.options.allowLiveWrites) {
       return { rule: 'block', reason: 'This client can only read real Live' };
     }
-    let track;
-    if (typeof input.trackId === 'string') {
+    const signal = clientSignal ?? AbortSignal.timeout(5_000);
+    const policy = this.policy();
+    const identity = policy.grants?.length ? await adapter.identity(signal) : null;
+    const base = { operation, target: adapter.info.kind, origin, identity };
+    let decision = decide(policy, base);
+    // Every track the change touches is checked: the strictest answer wins.
+    for (const trackId of input ? tracksOf(operation, input) : []) {
       // An unknown or unreadable target is ambiguous: getTrack throws and the change stops.
-      const found = await adapter.getTrack(input.trackId, signal ?? AbortSignal.timeout(5_000));
-      track = { id: found.id, name: found.name };
+      const found = await adapter.getTrack(trackId, signal);
+      const forTrack = decide(policy, { ...base, track: { id: found.id, name: found.name } });
+      if (forTrack.rule === 'block' || (forTrack.rule === 'ask' && decision.rule === 'auto')) {
+        decision = forTrack;
+      }
     }
-    return decide(this.policy(), { operation, target: adapter.info.kind, track });
+    return decision;
   }
 
   private assertAllowed(decision: Decision): Decision {
@@ -188,15 +215,23 @@ export class Executor {
     rule: Decision['rule'],
     run: () => Promise<unknown>,
     signal: AbortSignal | undefined,
+    request: ExecuteContext,
   ): Promise<unknown> {
     this.limiter.consume();
     const task = this.writeQueue.then(async () => {
-      if (rule === 'ask') await this.requireApproval(operation, input);
+      if (rule === 'ask' && !request.preApproved) await this.requireApproval(operation, input);
       if (definition.effect === 'destructive') {
         await assertConfirmed(this.mode, operation, this.options.confirmDestructive);
       }
       // A lock or a new rule set while this change waited applies before it reaches Live.
-      this.assertAllowed(await this.decision(operation, input, signal));
+      this.assertAllowed(await this.decision(operation, input, signal, request));
+      // Live checks again when applying; this gives a clear reason first.
+      await checkPreconditions(
+        operation,
+        input,
+        this.options.adapter,
+        AbortSignal.timeout(this.options.timeoutMs ?? 5_000),
+      );
       return run();
     });
     this.writeQueue = task.catch(() => undefined); // the caller receives the error through `task`
@@ -225,10 +260,11 @@ export class Executor {
       );
     }
     await checkPreconditions(operation, input, adapter, signal);
+    // Set identity and structure. Values the change reads (tempo, names, mixer) are compared
+    // through the preview's "before"; the playing position, always moving, is not part of it.
     const baseState = JSON.stringify([
       await adapter.identity(signal),
       await adapter.getLiveSet(signal),
-      await adapter.getTransport(signal),
     ]);
 
     const proposal = store.get(requestId);
@@ -241,6 +277,17 @@ export class Executor {
     }
     if (proposal?.approved) {
       store.remove(requestId);
+      // What the person saw as "before" must still be true, or they approved something else.
+      const now = await previewChange(operation, input, adapter, signal);
+      const changed = proposal.preview.find(
+        (field, index) => JSON.stringify(field.before) !== JSON.stringify(now[index]?.before),
+      );
+      if (changed) {
+        throw new StudioMateError(
+          'CONFLICT',
+          `${changed.field} changed in Live since the proposal. Propose again.`,
+        );
+      }
       return;
     }
     if (!proposal && this.options.singlePendingProposal && store.list().length > 0) {

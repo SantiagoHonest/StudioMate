@@ -18,6 +18,10 @@ MAX_PAGE = 50
 MAX_ITEMS = 64
 MAX_NOTES = 256
 MAX_PATH = 8
+# A library search visits at most this many items in one main-thread call.
+MAX_VISITED = 1500
+MAX_SEARCH_DEPTH = 4
+MAX_MATCHES = 30
 BROWSER_CATEGORIES = (
     "sounds",
     "drums",
@@ -52,6 +56,20 @@ def _text(value):
     return value[:MAX_NAME] if isinstance(value, str) else ""
 
 
+def _display(parameter):
+    """The value as Live shows it ("-6.0 dB", "C", "440 Hz")."""
+    if parameter is None:
+        return None
+    try:
+        return _text(str(parameter))
+    except Exception:
+        return None
+
+
+def _color(value):
+    return "#%06x" % value if isinstance(value, int) and 0 <= value <= 0xFFFFFF else None
+
+
 def _index(params, key, default=0):
     value = params.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
@@ -73,6 +91,7 @@ class Reader(object):
             "parameters": self.parameters,
             "notes": self.notes,
             "browse": self.browse,
+            "search": self.search,
             "probe": lambda _params: self.probe_report(include_browser=True),
         }
 
@@ -105,6 +124,13 @@ class Reader(object):
             "denominator": _get(song, "signature_denominator"),
             "isPlaying": _get(song, "is_playing"),
             "isRecording": bool(_get(song, "record_mode", False) or _get(song, "session_record", False)),
+            "songTime": _get(song, "current_song_time"),
+            "loop": {
+                "enabled": bool(_get(song, "loop", False)),
+                "start": _get(song, "loop_start", 0) or 0,
+                "length": _get(song, "loop_length", 0) or 0,
+            },
+            "selectedTrackId": self._selected_track_id(),
             # Changes when another set is opened, so approvals for the previous one stop applying.
             "setId": "%x" % _get(song, "_live_ptr", 0),
             "trackCount": len(_get(song, "tracks", [])),
@@ -141,11 +167,14 @@ class Reader(object):
                         "slotIndex": slot_index,
                         "name": _text(_get(clip, "name")),
                         "lengthBeats": _get(clip, "length"),
+                        "isMidi": bool(_get(clip, "is_midi_clip", False)),
+                        "isPlaying": bool(_get(clip, "is_playing", False)),
                     }
                 )
         result = self._summary(track, index, kind)
         result["id"] = params.get("trackId")
         result["clips"] = clips
+        result["mixer"] = self._mixer(track)
         result["devices"] = [
             self._device(device, i)
             for i, device in enumerate(list(_get(track, "devices", []))[:MAX_ITEMS])
@@ -170,6 +199,9 @@ class Reader(object):
                     "value": _get(parameter, "value"),
                     "min": _get(parameter, "min"),
                     "max": _get(parameter, "max"),
+                    "display": _display(parameter),
+                    "isQuantized": bool(_get(parameter, "is_quantized", False)),
+                    "items": [_text(item) for item in list(_get(parameter, "value_items", []) or [])[:MAX_ITEMS]],
                 }
                 for i, parameter in enumerate(parameters[offset : offset + limit])
             ],
@@ -242,6 +274,34 @@ class Reader(object):
             ],
         }
 
+    def search(self, params):
+        """Finds browser items by name, depth-first, visiting a bounded number of items."""
+        category, query = params.get("category"), params.get("query")
+        if category not in BROWSER_CATEGORIES or not isinstance(query, str) or not 2 <= len(query) <= 40:
+            raise BridgeError("INVALID", "Unknown category or query length")
+        limit = min(_index(params, "limit", 15), MAX_MATCHES)
+        root = _get(_get(self._application(), "browser"), category)
+        if root is None:
+            raise BridgeError("UNSUPPORTED", "This Live build does not expose that category")
+        wanted = query.lower()
+        matches, visited = [], 0
+        stack = [(child, [index]) for index, child in reversed(list(enumerate(_get(root, "children", []) or [])))]
+        while stack and len(matches) < limit and visited < MAX_VISITED:
+            node, path = stack.pop()
+            visited += 1
+            name = _text(_get(node, "name"))
+            if wanted in name.lower():
+                matches.append({
+                    "path": path,
+                    "name": name,
+                    "isLoadable": bool(_get(node, "is_loadable", False)),
+                    "isDevice": bool(_get(node, "is_device", False)),
+                })
+            if _get(node, "is_folder", False) and len(path) < MAX_SEARCH_DEPTH:
+                children = list(_get(node, "children", []) or [])
+                stack.extend((child, path + [index]) for index, child in reversed(list(enumerate(children))))
+        return {"matches": matches, "truncated": bool(stack) and len(matches) < limit}
+
     def probe_report(self, include_browser=False):
         report = {
             "python": "%d.%d.%d" % sys.version_info[:3],
@@ -292,6 +352,31 @@ class Reader(object):
         pointer = _get(track, "_live_ptr")
         return "live-%x" % pointer if isinstance(pointer, int) else fallback
 
+    def _selected_track_id(self):
+        selected = _get(_get(_get(self._song(), "view"), "selected_track"), "_live_ptr")
+        for index, track in enumerate(_get(self._song(), "tracks", [])):
+            if selected is not None and _get(track, "_live_ptr") == selected:
+                return self._track_id(track, "index-%d" % index)
+        return None
+
+    def _mixer(self, track):
+        mixer = _get(track, "mixer_device")
+        if mixer is None:
+            return None
+        returns = list(_get(self._song(), "return_tracks", []))
+        return {
+            "volume": _display(_get(mixer, "volume")),
+            "pan": _display(_get(mixer, "panning")),
+            "sends": [
+                {
+                    "index": i,
+                    "name": _text(_get(returns[i], "name")) if i < len(returns) else "",
+                    "display": _display(send),
+                }
+                for i, send in enumerate(list(_get(mixer, "sends", []))[:MAX_ITEMS])
+            ],
+        }
+
     def _summary(self, track, index, kind=None):
         if kind is None:
             if _get(track, "is_foldable"):
@@ -310,6 +395,10 @@ class Reader(object):
                 for device in list(_get(track, "devices", []))[:MAX_ITEMS]
                 if _get(device, "type") == 1
             ],
+            "color": _color(_get(track, "color")),
+            "mute": _get(track, "mute"),
+            "solo": _get(track, "solo"),
+            "arm": _get(track, "arm") if _get(track, "can_be_armed", False) else None,
         }
 
     def _device(self, device, index):

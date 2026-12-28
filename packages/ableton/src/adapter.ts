@@ -6,8 +6,12 @@ import {
   UNKNOWN_LIMITS,
   type AbletonAdapter,
   type AdapterCapabilities,
+  type BrowserCategory,
   type BrowserPage,
   type BrowserQuery,
+  type ChangeRequest,
+  type ChangeResult,
+  type LibrarySearch,
   type NotePage,
   type ClipSummary,
   type LiveSetSummary,
@@ -24,7 +28,7 @@ import { stateDir } from './paths.js';
 import {
   appliedSchema,
   browserPageSchema,
-  clipChangeSchema,
+  changeSchema,
   helloSchema,
   lockSchema,
   notePageSchema,
@@ -33,14 +37,24 @@ import {
   pairFinishSchema,
   parameterPageSchema,
   probeSchema,
-  tempoChangeSchema,
-  trackChangeSchema,
+  searchSchema,
   trackPageSchema,
   trackSchema,
 } from './schemas.js';
 
 /** A signed change is only accepted by Live for this long. */
 const CHANGE_LIFETIME_SECONDS = 30;
+/** Oldest Remote Script that understands every change this adapter sends. */
+export const MIN_WRITE_SCRIPT = '0.3.0';
+
+const versionAtLeast = (version: string, minimum: string): boolean => {
+  const parts = (text: string) => text.split('.').map(Number);
+  const [a, b] = [parts(version), parts(minimum)];
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return true;
+};
 
 interface Pairing {
   key: Buffer;
@@ -64,12 +78,16 @@ export class AbletonLiveAdapter implements AbletonAdapter {
   }
 
   async getCapabilities(signal: AbortSignal): Promise<AdapterCapabilities> {
-    const { liveVersion, variant, sessionId, writes, keyId } = await this.hello(signal);
+    const { liveVersion, variant, sessionId, writes, keyId, scriptVersion } =
+      await this.hello(signal);
     const edition = EDITIONS.find((name) => name === variant?.toLowerCase()) ?? 'unknown';
     return {
       // A restart of Live or of the script forgets the key on Live's side.
       canWrite:
-        writes === true && this.pairing?.sessionId === sessionId && this.pairing.keyId === keyId,
+        writes === true &&
+        versionAtLeast(scriptVersion, MIN_WRITE_SCRIPT) &&
+        this.pairing?.sessionId === sessionId &&
+        this.pairing.keyId === keyId,
       connected: true,
       edition,
       liveVersion,
@@ -98,12 +116,17 @@ export class AbletonLiveAdapter implements AbletonAdapter {
   }
 
   async getTransport(signal: AbortSignal): Promise<TransportState> {
-    const { isPlaying, isRecording, tempo, numerator, denominator } = await this.overview(signal);
+    const { isPlaying, isRecording, tempo, numerator, denominator, songTime, loop } =
+      await this.overview(signal);
     return {
       isPlaying,
       isRecording: isRecording ?? null,
       tempo,
       timeSignature: { numerator, denominator },
+      songTimeBeats: songTime ?? null,
+      loop: loop
+        ? { enabled: loop.enabled, startBeats: loop.start, lengthBeats: loop.length }
+        : null,
     };
   }
 
@@ -139,6 +162,28 @@ export class AbletonLiveAdapter implements AbletonAdapter {
 
   browseLibrary(query: BrowserQuery, signal: AbortSignal): Promise<BrowserPage> {
     return this.bridge.request('browse', { ...query }, browserPageSchema, signal);
+  }
+
+  async searchLibrary(
+    category: BrowserCategory,
+    query: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<LibrarySearch> {
+    const found = await this.bridge.request(
+      'search',
+      { category, query, limit },
+      searchSchema,
+      signal,
+    );
+    return {
+      truncated: found.truncated,
+      matches: found.matches.map((match) => ({ ...match, category })),
+    };
+  }
+
+  async selectedTrackId(signal: AbortSignal): Promise<string | null> {
+    return (await this.overview(signal)).selectedTrackId ?? null;
   }
 
   /** Main-thread time of the last request, measured inside Live. */
@@ -183,10 +228,23 @@ export class AbletonLiveAdapter implements AbletonAdapter {
 
   // --- Changes: checked again by the script, applied as one undo step each ---
 
+  /**
+   * Sends one change, signed, with the state it expects where Live cannot tell by itself.
+   * The script's method has the change's kind as its name.
+   */
+  async applyChange(
+    change: ChangeRequest,
+    signal: AbortSignal,
+    requestId: string,
+  ): Promise<ChangeResult> {
+    const { kind, ...args } = change;
+    const expected = await this.expectedState(change, signal);
+    return this.signed(kind, { ...args, ...expected }, requestId, changeSchema, signal);
+  }
+
+  /** Shortcuts kept for scripts and tests. */
   async setTempo(tempo: number, signal: AbortSignal, requestId: string): Promise<TransportState> {
-    const { tempo: expectedTempo } = await this.overview(signal);
-    const args = { tempo, expectedTempo };
-    await this.signed('set_tempo', args, requestId, tempoChangeSchema, signal);
+    await this.applyChange({ kind: 'set_tempo', tempo }, signal, requestId);
     return this.getTransport(signal); // read back what Live actually holds
   }
 
@@ -195,32 +253,43 @@ export class AbletonLiveAdapter implements AbletonAdapter {
     signal: AbortSignal,
     requestId: string,
   ): Promise<TrackSummary> {
-    const expectedTrackIds = await this.allTrackIds(signal);
-    const args = { expectedTrackIds, name: name ?? null };
-    const { trackId } = await this.signed(
-      'create_midi_track',
-      args,
-      requestId,
-      trackChangeSchema,
+    const { trackId } = await this.applyChange(
+      { kind: 'create_track', trackType: 'midi', name },
       signal,
+      requestId,
     );
-    const { id, index, name: created, type, instruments } = await this.getTrack(trackId, signal);
+    const {
+      id,
+      index,
+      name: created,
+      type,
+      instruments,
+    } = await this.getTrack(String(trackId), signal);
     return { id, index, name: created, type, instruments };
   }
 
   async createMidiClip(
-    { trackId, slotIndex, lengthBeats, name }: NewMidiClip,
+    clip: NewMidiClip,
     signal: AbortSignal,
     requestId: string,
   ): Promise<ClipSummary> {
-    const args = { trackId, slotIndex, lengthBeats, name: name ?? null };
-    await this.signed('create_midi_clip', args, requestId, clipChangeSchema, signal);
-    const clip = (await this.getTrack(trackId, signal)).clips.find(
-      (candidate) => candidate.slotIndex === slotIndex,
+    await this.applyChange({ kind: 'create_midi_clip', ...clip }, signal, requestId);
+    const created = (await this.getTrack(clip.trackId, signal)).clips.find(
+      (candidate) => candidate.slotIndex === clip.slotIndex,
     );
-    if (!clip)
+    if (!created)
       throw new StudioMateError('OUTCOME_UNKNOWN', 'The clip was not found after creating it');
-    return clip;
+    return created;
+  }
+
+  /** State read just before signing: Live refuses the change if it moved in between. */
+  private async expectedState(change: ChangeRequest, signal: AbortSignal) {
+    if (change.kind === 'set_tempo') return { expectedTempo: (await this.overview(signal)).tempo };
+    if (change.kind === 'create_track') return { expectedTrackIds: await this.allTrackIds(signal) };
+    if (change.kind === 'create_scene' || change.kind === 'duplicate_scene') {
+      return { expectedSceneCount: (await this.overview(signal)).sceneCount };
+    }
+    return {};
   }
 
   async wasApplied(requestId: string, signal: AbortSignal): Promise<boolean> {

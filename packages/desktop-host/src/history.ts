@@ -5,7 +5,7 @@ const KEPT = 200;
 
 export interface HistoryEntry {
   time: string;
-  origin: 'manual' | 'assistant' | 'system';
+  origin: 'manual' | 'assistant' | 'system' | 'external';
   target: 'simulator' | 'live';
   operation: string;
   /** ok, proposed, approved, rejected, revoked, applied-unconfirmed... or an error code. */

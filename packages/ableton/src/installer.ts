@@ -20,6 +20,8 @@ import { tokenPath } from './paths.js';
 export const SCRIPT_NAME = 'StudioMateProbe';
 const MANIFEST = '.studiomate-manifest.json';
 const WRITER = 'writer.py';
+/** Files installed only with --with-writes: authorization and the changes themselves. */
+const WRITE_FILES = [WRITER, 'changes.py'];
 
 /** Resolved lazily: a bundled app passes its own resource folder instead. */
 const defaultSource = (): string =>
@@ -225,7 +227,7 @@ const sourceOf = (target: InstallTarget): string => target.scriptSource ?? defau
 
 async function sourceFiles(target: InstallTarget, withWrites: boolean): Promise<string[]> {
   return (await readdir(sourceOf(target)))
-    .filter((file) => file.endsWith('.py') && (withWrites || file !== WRITER))
+    .filter((file) => file.endsWith('.py') && (withWrites || !WRITE_FILES.includes(file)))
     .sort();
 }
 
@@ -248,4 +250,37 @@ async function readManifest(directory: string): Promise<Record<string, string> |
   } catch {
     return null;
   }
+}
+
+/** Script version written in a folder's __init__.py, if readable. */
+export async function scriptVersionIn(folder: string): Promise<string | null> {
+  const init = await readFile(join(folder, '__init__.py'), 'utf8').catch(() => '');
+  return /SCRIPT_VERSION = "([^"]+)"/.exec(init)?.[1] ?? null;
+}
+
+/** The version this StudioMate would install. */
+export const bundledScriptVersion = (target: InstallTarget): Promise<string | null> =>
+  scriptVersionIn(sourceOf(target));
+
+export interface AbletonApp {
+  name: string;
+  version: string | null;
+}
+
+/** Ableton Live applications in /Applications, by name and version. Reads only. */
+export async function findAbletonApps(applications = '/Applications'): Promise<AbletonApp[]> {
+  const names = (await readdir(applications).catch(() => [] as string[])).filter((name) =>
+    /^Ableton Live .*\.app$/.test(name),
+  );
+  return Promise.all(
+    names.map(async (name) => {
+      const plist = await readFile(
+        join(applications, name, 'Contents', 'Info.plist'),
+        'utf8',
+      ).catch(() => '');
+      const version =
+        /CFBundleShortVersionString<\/key>\s*<string>([^<]+)/.exec(plist)?.[1] ?? null;
+      return { name: name.replace(/\.app$/, ''), version };
+    }),
+  );
 }

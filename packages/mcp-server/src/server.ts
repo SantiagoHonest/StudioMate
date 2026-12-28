@@ -1,6 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/server';
-import { OPERATIONS, type OperationDefinition, type OperationName } from '@studiomate/contracts';
+import {
+  OPERATIONS,
+  planInputSchema,
+  requestStatusSchema,
+  StudioMateError,
+  type OperationDefinition,
+  type OperationName,
+} from '@studiomate/contracts';
 import type { Executor } from '@studiomate/core';
+import type { DesktopLink } from './desktop-link.js';
 
 const INSTRUCTIONS = [
   'StudioMate controls a music production session.',
@@ -11,11 +19,50 @@ const INSTRUCTIONS = [
   'Permissions are set by the user and cannot be changed through these tools.',
 ].join(' ');
 
-/** Maps each operation to an MCP tool. All rules live in the executor, not here. */
-export function createServer(executor: Executor): McpServer {
+const DESKTOP_INSTRUCTIONS = [
+  'Changes are sent to StudioMate Desktop, where the person approves them.',
+  'APPROVAL_REQUIRED means nothing changed yet; check later with get_request_status.',
+  'For two or more related changes use propose_plan: the person approves the plan once.',
+  'Never claim a change happened unless get_request_status says applied.',
+].join(' ');
+
+/** Runs one operation: the local executor, or StudioMate Desktop through its socket. */
+export type Runner = (name: OperationName, args: unknown, signal: AbortSignal) => Promise<unknown>;
+
+const text = (value: unknown, isError: boolean) => ({
+  content: [{ type: 'text' as const, text: JSON.stringify(value) }],
+  isError,
+});
+
+const failure = (error: unknown) =>
+  text(
+    {
+      ok: false,
+      error:
+        error instanceof StudioMateError
+          ? { code: error.code, message: error.message }
+          : { code: 'INTERNAL', message: 'Unexpected error' },
+    },
+    true,
+  );
+
+export function executorRunner(executor: Executor): Runner {
+  return (name, args, signal) => executor.execute(name, args, signal);
+}
+
+export function desktopRunner(link: DesktopLink): Runner {
+  return (operation, args, signal) =>
+    link.request(
+      { kind: 'operation', operation, args: (args ?? {}) as Record<string, unknown> },
+      signal,
+    );
+}
+
+/** Maps each operation to an MCP tool. All rules live in the executor or in Desktop. */
+export function createServer(run: Runner, link?: DesktopLink): McpServer {
   const server = new McpServer(
-    { name: 'studiomate', version: '0.1.0' },
-    { instructions: INSTRUCTIONS },
+    { name: 'studiomate', version: '0.2.0' },
+    { instructions: link ? `${INSTRUCTIONS} ${DESKTOP_INSTRUCTIONS}` : INSTRUCTIONS },
   );
 
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
@@ -34,14 +81,58 @@ export function createServer(executor: Executor): McpServer {
         },
       },
       async (args: unknown, context) => {
-        const result = await executor.execute(name, args, context.mcpReq.signal);
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify(result) }],
-          isError: !result.ok,
-        };
+        try {
+          const result = (await run(name, args, context.mcpReq.signal)) as { ok?: boolean };
+          return text(result, result.ok === false);
+        } catch (error) {
+          return failure(error);
+        }
       },
     );
   }
-
+  if (link) registerDesktopTools(server, link);
   return server;
+}
+
+function registerDesktopTools(server: McpServer, link: DesktopLink): void {
+  server.registerTool(
+    'propose_plan',
+    {
+      title: 'Propose a plan',
+      description:
+        'Sends an ordered plan of changes to StudioMate Desktop for the person to review and approve once. A step can use the track another step creates with {"$ref":"<step id>.trackId"}.',
+      inputSchema: planInputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async ({ goal, steps }, context) => {
+      try {
+        return text(
+          await link.request({ kind: 'plan', goal, steps }, context.mcpReq.signal),
+          false,
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+  server.registerTool(
+    'get_request_status',
+    {
+      title: 'Request status',
+      description:
+        'State of a change or plan sent to StudioMate Desktop: pending, applied, rejected, expired…',
+      inputSchema: requestStatusSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ id }, context) => {
+      try {
+        return text(
+          await link.request({ kind: 'status', requestId: id }, context.mcpReq.signal),
+          false,
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
 }

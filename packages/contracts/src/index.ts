@@ -1,3 +1,5 @@
+export * from './changes.js';
+export * from './desktop-link.js';
 export * from './errors.js';
 export * from './integrations.js';
 export * from './live.js';

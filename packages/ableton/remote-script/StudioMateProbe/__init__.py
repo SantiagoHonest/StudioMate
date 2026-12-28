@@ -18,7 +18,7 @@ try:
 except ImportError:  # read-only installation
     Writer = None
 
-SCRIPT_VERSION = "0.2.0"
+SCRIPT_VERSION = "0.3.0"
 
 # update_display runs about every 100 ms: retry a failed start every 2 seconds.
 RETRY_TICKS = 20

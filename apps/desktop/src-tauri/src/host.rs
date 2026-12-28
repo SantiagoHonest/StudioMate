@@ -13,11 +13,12 @@ use std::time::Duration;
 
 /// Same closed list as the host's protocol: checked here too, before anything is sent.
 const METHODS: &[&str] = &[
-    "status", "connect", "disconnect", "studio", "pairBegin", "pairFinish", "getPolicy",
-    "setProfile", "setRule", "setTrackLock", "lockWrites", "unlockWrites", "execute",
-    "proposals", "approve", "reject", "previewPlan", "history", "scriptStatus",
-    "installScript", "uninstallScript", "restoreScript", "connections", "ollamaModels",
-    "assistantSend", "assistantReset",
+    "status", "connect", "disconnect", "studio", "trackDetails", "pairBegin", "pairFinish",
+    "getPolicy", "setProfile", "setRule", "setTrackLock", "grant", "revokeGrant", "lockWrites",
+    "unlockWrites", "execute", "proposals", "approve", "reject", "plans", "planEdit",
+    "planRefresh", "planApprove", "planCancel", "history", "scriptStatus", "scriptInstall",
+    "scriptUninstall", "scriptRestore", "connections", "ollamaModels", "assistantSend",
+    "assistantReset",
 ];
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Value>>>>;

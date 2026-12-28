@@ -10,19 +10,46 @@ describe('MCP server over stdio', () => {
   it('exposes exactly the typed tools', async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
+    // Named one by one: a new tool must be added here on purpose.
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'add_notes_to_clip',
       'browse_library',
+      'create_audio_track',
       'create_empty_midi_clip',
       'create_midi_track',
+      'create_scene',
+      'duplicate_clip',
+      'duplicate_scene',
+      'fire_clip',
+      'fire_scene',
       'get_capabilities',
       'get_clip_notes',
       'get_device_parameters',
       'get_live_set',
+      'get_song_position',
       'get_studio_state',
       'get_track_details',
       'get_transport_state',
+      'insert_effect',
       'list_tracks',
+      'load_instrument',
+      'rename_track',
+      'search_library',
+      'select_track',
+      'set_clip_loop',
+      'set_device_parameter',
+      'set_send_level',
+      'set_song_loop',
       'set_tempo',
+      'set_track_arm',
+      'set_track_color',
+      'set_track_mute',
+      'set_track_pan',
+      'set_track_solo',
+      'set_track_volume',
+      'start_playback',
+      'stop_playback',
+      'transform_clip_copy',
     ]);
     await client.close();
   });

@@ -55,36 +55,3 @@ export function clientExamples() {
     access: 'read-only on real Live; changes only from StudioMate Desktop after approval',
   };
 }
-
-/** Providers for the built-in chat. Only the local one exists; remote ones are disabled. */
-export const PROVIDERS = [
-  {
-    id: 'ollama',
-    name: 'Ollama (local)',
-    enabled: true,
-    implemented: true,
-    location: 'local',
-    billing: 'free',
-    shares: 'Nothing leaves this computer.',
-  },
-  {
-    id: 'openai-api',
-    name: 'OpenAI API',
-    enabled: false,
-    implemented: false,
-    location: 'remote',
-    billing: 'api',
-    shares:
-      'Would send your question and what the tools read: track, device and clip names, tempo, requested notes.',
-  },
-  {
-    id: 'anthropic-api',
-    name: 'Anthropic API',
-    enabled: false,
-    implemented: false,
-    location: 'remote',
-    billing: 'api',
-    shares:
-      'Would send your question and what the tools read: track, device and clip names, tempo, requested notes.',
-  },
-] as const;

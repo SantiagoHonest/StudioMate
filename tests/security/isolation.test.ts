@@ -52,21 +52,35 @@ describe('forbidden capabilities', () => {
     expect(offenders.map(({ file }) => file)).toEqual([]);
   });
 
-  it('reaches the network only for Ollama on this computer', async () => {
+  it('reaches the network only from the chat, and only to the chosen providers', async () => {
     const pattern = /node:(http|https|http2|dgram|tls)\b|\bfetch\s*\(|WebSocket/;
     const users = (await productionSources()).filter(({ code }) => pattern.test(code));
-    expect(users.map(({ file }) => file)).toEqual(['desktop-host/ollama.ts']);
-    expect(users[0]?.code).toContain("const OLLAMA = 'http://127.0.0.1:11434';");
-    expect(users[0]?.code.match(/fetch\(/g)).toHaveLength(1);
-    expect(users[0]?.code).toContain('fetch(`${OLLAMA}${path}`');
-    expect(users[0]?.code).not.toMatch(/api\/pull|api\/create|api\/delete/);
+    expect(users.map(({ file }) => file)).toEqual(['desktop-host/provider-http.ts']);
+    const code = users[0]?.code ?? '';
+    expect(code.match(/fetch\(/g)).toHaveLength(1);
+    expect(code).toContain("ollama: 'http://127.0.0.1:11434'");
+    expect(code).toContain("openai: 'https://api.openai.com/v1'");
+    expect(code).toContain("anthropic: 'https://api.anthropic.com/v1'");
+    expect(code).toContain("redirect: 'error'");
+    expect(code).toContain('if (!isAllowedBaseUrl(base))');
+    // Models are used, never downloaded or deleted.
+    const all = (await productionSources()).map((source) => source.code).join('\n');
+    expect(all).not.toMatch(/api\/pull|api\/create|api\/delete/);
   });
 
-  it('only the Ableton bridge opens a socket, and only a Unix one', async () => {
+  it('opens Unix sockets only, never a port', async () => {
     const users = (await productionSources()).filter(({ code }) => /node:net/.test(code));
-    expect(users.map(({ file }) => file)).toEqual(['ableton/bridge-client.ts']);
-    expect(users[0]?.code).toContain('createConnection({ path:');
-    expect(users[0]?.code).not.toMatch(/\bport\s*:|\bhost\s*:|createServer/);
+    expect(users.map(({ file }) => file).sort()).toEqual([
+      'ableton/bridge-client.ts',
+      'desktop-host/external-server.ts',
+      'mcp-server/desktop-link.ts',
+    ]);
+    for (const { code } of users) {
+      expect(code).toMatch(/createConnection\(\{ path|listen\(\{ path \}/);
+      expect(code).not.toMatch(/\bport\s*:|\bhost\s*:/);
+    }
+    const server = users.find(({ file }) => file === 'desktop-host/external-server.ts');
+    expect(server?.code).toContain('chmodSync(path, 0o600)');
   });
 
   it('limits file access to known modules', async () => {
@@ -78,12 +92,15 @@ describe('forbidden capabilities', () => {
       'cli/main.ts',
       'core/approvals.ts',
       'core/journal.ts',
+      'desktop-host/external-server.ts',
       'desktop-host/history.ts',
       'desktop-host/policy-store.ts',
+      'desktop-host/provider-settings.ts',
+      'desktop-host/script-service.ts',
     ]);
   });
 
-  it('limits the Remote Script to local reads and three named changes', async () => {
+  it('limits the Remote Script to local reads and its named changes', async () => {
     const directory = fromRoot('packages/ableton/remote-script/StudioMateProbe');
     const files = (await readdir(directory)).filter((file) => file.endsWith('.py'));
     const sources = await Promise.all(
@@ -95,17 +112,52 @@ describe('forbidden capabilities', () => {
     const assignments = [...code.matchAll(/^\s*([\w()]+(?:\.[\w()]+)+)\s*=(?!=)/gm)]
       .map((match) => match[1] ?? '')
       .filter((target) => !/^(self|client|_Client)\./.test(target));
-    expect(assignments.sort()).toEqual(['created_clip.name', 'created_track.name', 'song.tempo']);
+    // Each one is a reviewed change in changes.py; a new one must be added here on purpose.
+    expect([...new Set(assignments)].sort()).toEqual([
+      'created_clip.name',
+      'created_scene.name',
+      'created_track.name',
+      'song.loop',
+      'song.loop_length',
+      'song.loop_start',
+      'song.tempo',
+      'song.view.selected_track',
+      'target_clip.loop_end',
+      'target_clip.loop_start',
+      'target_parameter.value',
+      'target_track.arm',
+      'target_track.color',
+      'target_track.mute',
+      'target_track.name',
+      'target_track.solo',
+    ]);
 
-    // Calls that change Live: only these, and only in writer.py.
+    // Calls that change Live: only these, and only in changes.py (installed with writes).
     const mutators =
-      /\.(create_\w+|delete_\w+|duplicate_\w+|fire|undo|redo|load_item|set_data|move_\w+|stop_\w+|start_\w+|jump_\w+|tap_tempo|capture_\w+)\(/g;
+      /\.(create_\w+|delete_\w+|duplicate_\w+|fire|undo|redo|load_item|set_data|move_\w+|stop_\w+|start_\w+|jump_\w+|tap_tempo|capture_\w+|add_new_notes|set_notes|remove_notes\w*|apply_note_modifications)\(/g;
     for (const { file, code: source } of sources) {
-      const calls = [...source.matchAll(mutators)].map((match) => match[1]);
+      const calls = [...new Set([...source.matchAll(mutators)].map((match) => match[1]))];
       expect(calls.sort()).toEqual(
-        file === 'writer.py' ? ['create_clip', 'create_midi_track'] : [],
+        file === 'changes.py'
+          ? [
+              'add_new_notes',
+              'create_audio_track',
+              'create_clip',
+              'create_midi_track',
+              'create_scene',
+              'duplicate_clip_to',
+              'duplicate_scene',
+              'fire',
+              'load_item',
+              'set_notes',
+              'start_playing',
+              'stop_playing',
+            ]
+          : [],
       );
     }
+    // Nothing deletes, undoes or removes material.
+    expect(code).not.toMatch(/\.(delete_\w+|remove_notes\w*|undo|redo|set_data)\(/);
 
     for (const forbidden of [
       /\bsetattr\b|\b(track|clip|scene|device|parameter)\.\w+\s*=[^=]/,

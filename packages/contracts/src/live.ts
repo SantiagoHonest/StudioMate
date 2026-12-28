@@ -1,3 +1,5 @@
+import type { ChangeRequest, ChangeResult } from './changes.js';
+
 /** Contract between the core and any Ableton backend (simulator today, a real bridge later). */
 
 export const EDITIONS = ['lite', 'intro', 'standard', 'suite'] as const;
@@ -47,6 +49,10 @@ export interface TransportState {
   isRecording: boolean | null;
   tempo: number;
   timeSignature: { numerator: number; denominator: number };
+  /** Song position in beats; absent when the adapter does not report it. */
+  songTimeBeats?: number | null | undefined;
+  /** Arrangement loop, in beats. */
+  loop?: { enabled: boolean; startBeats: number; lengthBeats: number } | null | undefined;
 }
 
 export interface LiveSetSummary {
@@ -66,6 +72,12 @@ export interface TrackSummary {
   type: 'midi' | 'audio' | 'group' | 'return' | 'master';
   /** Names of the instruments on the track. */
   instruments: string[];
+  /** '#rrggbb' as Live shows it. Optional: older scripts do not report mixer state. */
+  color?: string | null | undefined;
+  mute?: boolean | null | undefined;
+  solo?: boolean | null | undefined;
+  /** `null` when the track cannot be armed. */
+  arm?: boolean | null | undefined;
 }
 
 export interface DeviceSummary {
@@ -132,6 +144,11 @@ export interface DeviceParameter {
   value: number | null;
   min: number | null;
   max: number | null;
+  /** The value as Live shows it ("-6.0 dB", "440 Hz"). */
+  display?: string | null | undefined;
+  isQuantized?: boolean | undefined;
+  /** Names of the steps of a quantized parameter; value is the step index. */
+  items?: string[] | undefined;
 }
 
 export interface ParameterPage {
@@ -143,11 +160,36 @@ export interface ClipSummary {
   slotIndex: number;
   name: string;
   lengthBeats: number;
+  isMidi?: boolean | undefined;
+  isPlaying?: boolean | undefined;
+}
+
+export interface MixerState {
+  /** As Live shows them: "-6.0 dB", "C", "25L". */
+  volume: string | null;
+  pan: string | null;
+  sends: { index: number; name: string; display: string | null }[];
 }
 
 export interface TrackDetails extends TrackSummary {
   clips: ClipSummary[];
   devices: DeviceSummary[];
+  mixer?: MixerState | null | undefined;
+}
+
+export interface LibraryMatch {
+  category: BrowserCategory;
+  /** Child indexes from the category root: what load operations take. */
+  path: number[];
+  name: string;
+  isLoadable: boolean;
+  isDevice: boolean;
+}
+
+export interface LibrarySearch {
+  matches: LibraryMatch[];
+  /** The search stopped early (too many items visited); try a narrower query or category. */
+  truncated: boolean;
 }
 
 export interface NewMidiClip {
@@ -193,6 +235,16 @@ export interface AbletonAdapter {
     signal: AbortSignal,
   ): Promise<NotePage>;
   browseLibrary(query: BrowserQuery, signal: AbortSignal): Promise<BrowserPage>;
+  searchLibrary(
+    category: BrowserCategory,
+    query: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<LibrarySearch>;
+  /** Track selected in Live, if any: context for "this track". */
+  selectedTrackId?(signal: AbortSignal): Promise<string | null>;
+  /** Applies one checked change as one undo step. Throws StudioMateError when Live refuses. */
+  applyChange(change: ChangeRequest, signal: AbortSignal, requestId: string): Promise<ChangeResult>;
   createMidiTrack(
     name: string | undefined,
     signal: AbortSignal,

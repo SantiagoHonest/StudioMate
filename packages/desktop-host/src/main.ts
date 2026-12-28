@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { startMcpServer } from '@studiomate/mcp-server';
 import { Assistant } from './assistant.js';
-import { OllamaClient } from './ollama.js';
+import { ExternalServer } from './external-server.js';
 import { createMethods, handleLine } from './protocol.js';
 import { StudioSession } from './session.js';
 
@@ -21,8 +21,10 @@ function main(): void {
   }
   const { values } = parseArgs({ args, options: { 'script-source': { type: 'string' } } });
   const session = new StudioSession({ scriptSource: values['script-source'] });
-  const ollama = new OllamaClient();
-  const methods = createMethods(session, new Assistant(session, ollama), ollama);
+  const methods = createMethods(session, new Assistant(session, session.directory));
+  forwardEvents(session);
+  const external = new ExternalServer(session);
+  external.start();
 
   const lines = createInterface({ input: process.stdin });
   lines.on('line', (line) => {
@@ -32,9 +34,21 @@ function main(): void {
   });
   // The app closing stdin means it quit: forget the pairing key and exit.
   lines.on('close', () => {
+    external.stop();
     void session.disconnect().finally(() => process.exit(0));
   });
   process.stderr.write('StudioMate host ready\n');
+}
+
+/** Events are lines without an id; the app passes them to the interface as they are. */
+function forwardEvents(session: StudioSession): void {
+  const write = (event: string, data: unknown = null) =>
+    process.stdout.write(`${JSON.stringify({ event, data })}\n`);
+  session.events.on('proposals', () => write('proposals'));
+  session.events.on('plans', () => write('plans'));
+  session.events.on('policy', () => write('policy'));
+  session.events.on('external', (data) => write('external', data));
+  session.events.on('assistant.delta', (data) => write('assistant.delta', data));
 }
 
 try {

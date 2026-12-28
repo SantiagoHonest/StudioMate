@@ -5,8 +5,9 @@ import {
   type TrackSummary,
 } from '@studiomate/contracts';
 import type * as z from 'zod/v4';
-import { decide, type Policy } from './policy.js';
-import { beatsPerBar } from './preview.js';
+import { decide, WRITE_OPERATIONS, type Policy, type WriteOperation } from './policy.js';
+import { applyWrite } from './write-specs.js';
+import { beatsPerBar, beatsToBars, formatPosition, noteName } from './music.js';
 import { sanitizeName } from './sanitize.js';
 
 export interface HandlerContext {
@@ -34,13 +35,6 @@ const safeTrack = <T extends TrackSummary>(track: T): T => ({
   instruments: track.instruments.map(sanitizeName),
 });
 
-const PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
-/** Ableton's convention: MIDI pitch 60 is C3. */
-function noteName(pitch: number): string {
-  return `${PITCH_CLASSES[pitch % 12] ?? ''}${Math.floor(pitch / 12) - 2}`;
-}
-
 async function readLiveSet({ adapter, signal }: HandlerContext) {
   const liveSet = await adapter.getLiveSet(signal);
   return {
@@ -62,6 +56,7 @@ export const handlers: Handlers = {
       permissionMode: mode,
       liveSet: await readLiveSet(context),
       transport: await adapter.getTransport(signal),
+      selectedTrackId: (await adapter.selectedTrackId?.(signal)) ?? null,
     };
   },
 
@@ -100,12 +95,19 @@ export const handlers: Handlers = {
           devices: chain.devices.map(sanitizeName),
         })),
       })),
+      mixer: track.mixer
+        ? { ...track.mixer, sends: track.mixer.sends.map(safeName) }
+        : (track.mixer ?? null),
     };
   },
 
   async get_device_parameters({ trackId, deviceIndex, offset, limit }, { adapter, signal }) {
     const page = await adapter.getDeviceParameters(trackId, deviceIndex, offset, limit, signal);
-    return { total: page.total, offset, parameters: page.parameters.map(safeName) };
+    const parameters = page.parameters.map((parameter) => ({
+      ...safeName(parameter),
+      items: parameter.items?.map(sanitizeName),
+    }));
+    return { total: page.total, offset, parameters };
   },
 
   async get_clip_notes({ trackId, slotIndex, offset, limit }, { adapter, signal }) {
@@ -122,25 +124,41 @@ export const handlers: Handlers = {
 
   get_transport_state: (_input, { adapter, signal }) => adapter.getTransport(signal),
 
-  async create_midi_track({ name, requestId }, { adapter, signal }) {
-    return safeTrack(await adapter.createMidiTrack(name, signal, requestId));
+  async get_song_position(_input, { adapter, signal }) {
+    const { isPlaying, songTimeBeats, loop, timeSignature, tempo } =
+      await adapter.getTransport(signal);
+    const beats = songTimeBeats ?? null;
+    return {
+      isPlaying,
+      tempo,
+      timeSignature,
+      position: beats === null ? null : formatPosition(beats, timeSignature),
+      beats,
+      loop: loop
+        ? {
+            enabled: loop.enabled,
+            startBar: beatsToBars(loop.startBeats, timeSignature) + 1,
+            lengthBars: beatsToBars(loop.lengthBeats, timeSignature),
+          }
+        : null,
+    };
   },
 
-  async create_empty_midi_clip(
-    { trackId, slotIndex, lengthBars, name, requestId },
-    { adapter, signal },
-  ) {
-    // Bars are what a musician means; Live measures clips in beats of the current signature.
-    const { numerator, denominator } = (await adapter.getTransport(signal)).timeSignature;
-    const lengthBeats = lengthBars * beatsPerBar(numerator, denominator);
-    const clip = await adapter.createMidiClip(
-      { trackId, slotIndex, lengthBeats, name },
-      signal,
-      requestId,
-    );
-    return { ...safeName(clip), lengthBars };
+  async search_library({ category, query, limit }, { adapter, signal }) {
+    const { matches, truncated } = await adapter.searchLibrary(category, query, limit, signal);
+    return { truncated, matches: matches.map(safeName) };
   },
 
-  set_tempo: ({ tempo, requestId }, { adapter, signal }) =>
-    adapter.setTempo(tempo, signal, requestId),
+  ...writeHandlers(),
 };
+
+/** Every change goes through its spec: checked, applied as one step, read back. */
+function writeHandlers() {
+  return Object.fromEntries(
+    WRITE_OPERATIONS.map((operation) => [
+      operation,
+      (input: Record<string, unknown>, { adapter, signal }: HandlerContext) =>
+        applyWrite(operation, input, { adapter, signal }),
+    ]),
+  ) as unknown as Pick<Handlers, WriteOperation>;
+}
