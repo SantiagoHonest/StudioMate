@@ -254,6 +254,7 @@ export class Assistant {
       { role: 'user', content: request.text.slice(0, 4_000) },
     ];
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      signal.throwIfAborted();
       const answer = await provider.chat({
         model: request.model,
         messages,
@@ -369,7 +370,7 @@ export class Assistant {
         name: PLAN_TOOL,
         description:
           'Proposes an ordered plan of changes that the person reviews and approves once. Use it when a request needs two or more changes.',
-        parameters: z.toJSONSchema(planSchema) as Record<string, unknown>,
+        parameters: z.toJSONSchema(planSchema),
       });
     }
     return tools;

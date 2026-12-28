@@ -72,7 +72,7 @@ export async function* lines(response: Response): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffer = '';
   for await (const chunk of response.body) {
-    buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+    buffer += decoder.decode(chunk, { stream: true });
     let index: number;
     while ((index = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, index).trimEnd();

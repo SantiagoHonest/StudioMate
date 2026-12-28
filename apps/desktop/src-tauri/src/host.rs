@@ -10,6 +10,28 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+use crate::keychain;
+
+/// Methods that talk to a chat provider: the app adds the key from the keychain itself.
+const CREDENTIALED: &[&str] = &["assistantSend", "providerModels"];
+
+/// The web view never supplies a key or an endpoint; only the keychain does.
+fn with_credential(method: &str, params: &mut Value) {
+    let Some(object) = params.as_object_mut() else { return };
+    object.remove("credential");
+    if !CREDENTIALED.contains(&method) {
+        return;
+    }
+    let provider = object.get("provider").and_then(Value::as_str).unwrap_or_default();
+    if !keychain::PROVIDERS.contains(&provider) {
+        return;
+    }
+    if let Some(secret) = keychain::read(provider) {
+        object.insert("credential".into(), secret);
+    }
+}
 
 /// Same closed list as the host's protocol: checked here too, before anything is sent.
 const METHODS: &[&str] = &[
@@ -17,8 +39,8 @@ const METHODS: &[&str] = &[
     "getPolicy", "setProfile", "setRule", "setTrackLock", "grant", "revokeGrant", "lockWrites",
     "unlockWrites", "execute", "proposals", "approve", "reject", "plans", "planEdit",
     "planRefresh", "planApprove", "planCancel", "history", "scriptStatus", "scriptInstall",
-    "scriptUninstall", "scriptRestore", "connections", "ollamaModels", "assistantSend",
-    "assistantReset",
+    "scriptUninstall", "scriptRestore", "connections", "assistantSettings", "providerUpdate",
+    "providerSelect", "providerModels", "assistantSend", "assistantCancel", "assistantReset",
 ];
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Value>>>>;
@@ -35,7 +57,7 @@ fn error(code: &str, message: &str) -> Value {
 }
 
 impl Host {
-    pub fn start(resources: Option<PathBuf>) -> std::io::Result<Host> {
+    pub fn start(resources: Option<PathBuf>, app: AppHandle) -> std::io::Result<Host> {
         let mut command = host_command(resources);
         let mut child = command
             .stdin(Stdio::piped())
@@ -50,6 +72,11 @@ impl Host {
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+                // Lines without an id are events (proposals changed, a streamed answer…).
+                if message.get("event").and_then(Value::as_str).is_some() {
+                    let _ = app.emit("host-event", message); // no window yet: nothing to tell
+                    continue;
+                }
                 let Some(id) = message.get("id").and_then(Value::as_u64) else { continue };
                 if let Some(sender) = readers.lock().expect("pending lock").remove(&id) {
                     let _ = sender.send(message); // the caller may have timed out
@@ -65,10 +92,11 @@ impl Host {
         })
     }
 
-    pub async fn call(&self, method: String, params: Value) -> Result<Value, Value> {
+    pub async fn call(&self, method: String, mut params: Value) -> Result<Value, Value> {
         if !METHODS.contains(&method.as_str()) {
             return Err(error("UNKNOWN_OPERATION", "Unknown method"));
         }
+        with_credential(&method, &mut params);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = channel();
         self.pending.lock().expect("pending lock").insert(id, sender);
@@ -85,7 +113,11 @@ impl Host {
         }
 
         // A local model can take minutes; everything else answers in seconds.
-        let wait = if method == "assistantSend" { 240 } else { 20 };
+        let wait = match method.as_str() {
+            "assistantSend" => 240,
+            "planApprove" => 120,
+            _ => 20,
+        };
         let pending = Arc::clone(&self.pending);
         let answer = tauri::async_runtime::spawn_blocking(move || {
             let result = receiver.recv_timeout(Duration::from_secs(wait));

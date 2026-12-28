@@ -1,0 +1,239 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { t } from '../i18n';
+import { useActivityStore } from '../stores/activity';
+import { usePermissionsStore } from '../stores/permissions';
+import { useStudioStore } from '../stores/studio';
+import { useUiStore } from '../stores/ui';
+import AppIcon from './AppIcon.vue';
+import AutonomyMenu from './AutonomyMenu.vue';
+
+/** Identity, Ableton at a glance, what can change, and the immediate write lock. */
+const studio = useStudioStore();
+const permissions = usePermissionsStore();
+const activity = useActivityStore();
+const ui = useUiStore();
+
+const connection = computed(() => {
+  const { target, connected, simulated } = studio.status;
+  if (target === null) return { label: t('header.notConnected'), tone: '' };
+  if (simulated) return { label: t('header.simulator'), tone: 'attention' };
+  return connected
+    ? { label: t('header.live'), tone: 'ok' }
+    : { label: t('header.liveUnreachable'), tone: 'danger' };
+});
+const transport = computed(() => studio.transport);
+const lockLabel = computed(() =>
+  permissions.writesLocked ? t('header.unlock') : t('header.lock'),
+);
+const signature = computed(() => {
+  const value = transport.value?.timeSignature;
+  return value ? `${value.numerator}/${value.denominator}` : '';
+});
+const playState = computed(() => {
+  if (!transport.value) return '';
+  if (transport.value.isRecording) return t('header.recording');
+  return transport.value.isPlaying ? t('header.playing') : t('header.stopped');
+});
+
+async function toggleLock(): Promise<void> {
+  await (permissions.writesLocked ? permissions.unlock() : permissions.lock());
+  await Promise.all([studio.refreshStatus(), activity.refresh()]);
+}
+</script>
+
+<template>
+  <header class="header">
+    <div class="brand">
+      <span class="mark" aria-hidden="true" />
+      <span class="name">StudioMate</span>
+    </div>
+
+    <button
+      type="button"
+      class="quiet connection"
+      :aria-label="t('header.connectionLabel', { state: connection.label })"
+      @click="ui.openSettings('ableton')"
+    >
+      <span class="dot" :class="connection.tone" />
+      <span>{{ connection.label }}</span>
+    </button>
+
+    <div v-if="transport" class="transport" :aria-label="t('header.transport')">
+      <span class="chip" :class="{ live: transport.isPlaying }">
+        <AppIcon :name="transport.isPlaying ? 'play' : 'stop'" />
+        <span class="visually-hidden">{{ playState }}</span>
+      </span>
+      <span class="chip">{{
+        t('header.bpm', { n: Math.round(transport.tempo * 100) / 100 })
+      }}</span>
+      <span class="chip">{{ signature }}</span>
+    </div>
+
+    <div class="spacer" />
+
+    <AutonomyMenu v-if="studio.status.target" />
+
+    <span v-if="activity.pendingCount" class="pill attention pending" role="status">
+      {{ t('header.pending', { n: activity.pendingCount }) }}
+    </span>
+
+    <button
+      type="button"
+      class="lock"
+      :class="permissions.writesLocked ? 'locked' : 'danger'"
+      :aria-pressed="permissions.writesLocked"
+      :aria-label="lockLabel"
+      :title="lockLabel"
+      @click="toggleLock"
+    >
+      <AppIcon :name="permissions.writesLocked ? 'unlock' : 'lock'" />
+      <span class="label" aria-hidden="true">{{ lockLabel }}</span>
+    </button>
+
+    <div class="tools">
+      <button
+        v-if="!ui.compact"
+        type="button"
+        class="quiet icon"
+        :aria-label="ui.inspectorOpen ? t('header.hideInspector') : t('header.showInspector')"
+        :aria-pressed="ui.inspectorOpen"
+        @click="ui.inspectorOpen = !ui.inspectorOpen"
+      >
+        <AppIcon name="panel" />
+      </button>
+      <button
+        type="button"
+        class="quiet icon"
+        :aria-label="ui.compact ? t('header.fullMode') : t('header.compactMode')"
+        @click="ui.setCompact(!ui.compact)"
+      >
+        <AppIcon :name="ui.compact ? 'expand' : 'compact'" />
+      </button>
+      <button
+        type="button"
+        class="quiet icon"
+        :aria-label="t('header.settings')"
+        @click="ui.openSettings()"
+      >
+        <AppIcon name="settings" />
+      </button>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: var(--space-2);
+}
+
+.mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, var(--ink) 0 50%, var(--attention) 50% 100%);
+}
+
+.name {
+  font-family: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.connection {
+  font-size: var(--text-s);
+  gap: 6px;
+}
+
+.transport {
+  display: flex;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+}
+
+.chip.live .icon {
+  color: var(--ok);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.lock.locked {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.tools {
+  display: flex;
+  gap: 2px;
+}
+
+@media (max-width: 960px) {
+  .lock .label {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .header {
+    row-gap: var(--space-1);
+  }
+
+  .brand .name {
+    display: none;
+  }
+
+  .transport {
+    order: 10;
+  }
+
+  .spacer {
+    display: none;
+  }
+
+  .tools {
+    margin-left: auto;
+  }
+
+  .pending {
+    order: 11;
+  }
+
+  :deep(.menu) {
+    order: 12;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+}
+</style>

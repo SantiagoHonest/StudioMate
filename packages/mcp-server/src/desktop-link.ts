@@ -35,15 +35,18 @@ export class DesktopLink {
         socket.destroy();
         reject(error);
       };
-      const timer = setTimeout(
-        () => fail(new StudioMateError('TIMEOUT', 'StudioMate Desktop did not answer in time')),
-        this.timeoutMs,
-      );
-      signal?.addEventListener('abort', () => fail(new StudioMateError('CANCELLED', 'Cancelled')));
-      socket.on('error', () =>
-        fail(new StudioMateError('DISCONNECTED', 'Open StudioMate Desktop to use it from here')),
-      );
-      socket.on('close', () => clearTimeout(timer));
+      const timer = setTimeout(() => {
+        fail(new StudioMateError('TIMEOUT', 'StudioMate Desktop did not answer in time'));
+      }, this.timeoutMs);
+      signal?.addEventListener('abort', () => {
+        fail(new StudioMateError('CANCELLED', 'Cancelled'));
+      });
+      socket.on('error', () => {
+        fail(new StudioMateError('DISCONNECTED', 'Open StudioMate Desktop to use it from here'));
+      });
+      socket.on('close', () => {
+        clearTimeout(timer);
+      });
       let buffer = '';
       socket.on('data', (chunk) => {
         buffer += chunk.toString('utf8');

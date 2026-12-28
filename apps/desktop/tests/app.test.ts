@@ -1,45 +1,29 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { createApp, nextTick, type App as VueApp } from 'vue';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import App from '../src/App.vue';
-import type { HostTransport } from '../src/host';
-import { useStudioStore, useTransport } from '../src/stores/studio';
-
-type Responses = Record<string, unknown>;
-
-/** Stands for the trusted process; records what the interface asked for. */
-function fakeHost(responses: Responses) {
-  const calls: { method: string; params: Record<string, unknown> | undefined }[] = [];
-  const transport: HostTransport = {
-    call<T>(method: string, params?: Record<string, unknown>) {
-      calls.push({ method, params });
-      // Like the real process, locking changes what the policy reads afterwards.
-      if (method === 'lockWrites') responses.getPolicy = responses.lockWrites;
-      return Promise.resolve((responses[method] ?? null) as T);
-    },
-  };
-  return { transport, calls };
-}
-
-const policy = {
-  policy: {
-    profile: 'assisted',
-    rules: { set_tempo: 'ask', create_midi_track: 'ask', create_empty_midi_clip: 'ask' },
-    lockedTracks: [],
-    writesLocked: false,
-  },
-  operations: [
-    { operation: 'set_tempo', rule: 'ask', effective: { simulator: 'ask', live: 'ask' } },
-  ],
-  future: ['delete_track'],
-};
+import { useTransport, type HostTransport } from '../src/host';
+import { createPreviewHost, type PreviewState } from '../src/preview/preview-host';
 
 let app: VueApp | null = null;
 let root: HTMLElement;
 
-async function mount(responses: Responses) {
-  const host = fakeHost(responses);
-  useTransport(host.transport);
+/** The preview host stands for the trusted process; overrides change single answers. */
+async function mount(
+  state: PreviewState,
+  overrides: Record<string, (params: Record<string, unknown>) => unknown> = {},
+) {
+  const base = createPreviewHost(state);
+  const calls: { method: string; params: Record<string, unknown> | undefined }[] = [];
+  const transport: HostTransport = {
+    ...base,
+    call<T>(method: string, params?: Record<string, unknown>) {
+      calls.push({ method, params });
+      const override = overrides[method];
+      return override ? Promise.resolve(override(params ?? {}) as T) : base.call<T>(method, params);
+    },
+  };
+  useTransport(transport);
   const pinia = createPinia();
   setActivePinia(pinia);
   root = document.createElement('div');
@@ -47,90 +31,186 @@ async function mount(responses: Responses) {
   app = createApp(App).use(pinia);
   app.mount(root);
   await flush();
-  return host;
+  return { calls };
 }
 
 async function flush() {
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 12; i++) {
     await Promise.resolve();
     await nextTick();
   }
 }
 
-const button = (label: string) =>
-  [...root.querySelectorAll('button')].find((element) => element.textContent.includes(label));
+const buttons = (label: string) =>
+  [...root.querySelectorAll('button')].filter((element) => element.textContent.trim() === label);
+const button = (label: string) => {
+  const found = buttons(label)[0];
+  if (!found) throw new Error(`No button "${label}"`);
+  return found;
+};
+const text = () => root.textContent;
 
-beforeEach(() => {
-  document.body.innerHTML = '';
-});
+async function say(message: string) {
+  const field = root.querySelector('textarea');
+  if (!field) throw new Error('No composer');
+  field.value = message;
+  field.dispatchEvent(new Event('input'));
+  await flush();
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await flush();
+}
+
 afterEach(() => {
   app?.unmount();
+  root.remove();
   app = null;
 });
 
 describe('StudioMate Desktop interface', () => {
-  it('asks what to work with, and says when data is simulated', async () => {
-    await mount({ status: { target: null, connected: false, simulated: false, error: null } });
-    expect(root.textContent).toContain('¿Con qué quieres trabajar?');
-    expect(root.textContent).toContain('Sin conectar');
-
-    await mount({
-      status: { target: 'simulator', connected: true, simulated: true, error: null },
-      getPolicy: policy,
-    });
-    expect(root.textContent).toContain('Simulador (datos inventados)');
-    expect(root.textContent).toContain('nada de esto ocurre en Ableton');
+  it('welcomes a new person and guides the first steps', async () => {
+    await mount('first-open');
+    expect(text()).toContain('Hola, soy StudioMate');
+    button('Empezar').click();
+    await flush();
+    expect(text()).toContain('Conecta Ableton Live');
+    expect(text()).toContain('Control Surface');
   });
 
-  it('shows real Live as disconnected instead of switching to the simulator', async () => {
-    await mount({
-      status: { target: 'ableton', connected: false, simulated: false, error: 'Cannot reach' },
-      getPolicy: policy,
-    });
-    expect(root.textContent).toContain('Ableton Live real');
-    expect(root.textContent).toContain('Sin conexión');
-    expect(root.textContent).not.toContain('Simulador (datos inventados)');
+  it('opens on the conversation, with Ableton at a glance', async () => {
+    await mount('connected');
+    expect(root.querySelector('textarea')).not.toBeNull();
+    expect(text()).toContain('Ableton Live');
+    expect(text()).toContain('97 BPM');
+    expect(text()).toContain('4/4');
+    expect(text()).toContain('Cambios con aprobación');
+    // Suggestions only for what exists.
+    expect(text()).toContain('Muéstrame las pistas que tengo abiertas.');
   });
 
-  it('locks writing from the header at any time', async () => {
-    const host = await mount({
-      status: { target: 'ableton', connected: true, simulated: false, error: null },
-      getPolicy: policy,
-      lockWrites: { ...policy, policy: { ...policy.policy, writesLocked: true } },
-    });
-    button('Bloquear escritura')?.click();
+  it('requests, reviews and approves in the chat; the same card shows the result', async () => {
+    const { calls } = await mount('connected');
+    await say('Crea un clip de 4 compases en la escena 2 de Keys.');
+    expect(text()).toContain('Crear clip MIDI');
+    expect(text()).toContain('Escena 2');
+    expect(text()).toContain('4 compases');
+    expect(text()).toContain('Pendiente');
+    expect(text()).not.toContain('slotIndex');
+
+    const approve = button('Aprobar');
+    approve.click();
+    approve.click(); // a double click
     await flush();
-    expect(host.calls.map((call) => call.method)).toContain('lockWrites');
-    expect(useStudioStore().writesLocked).toBe(true);
-    expect(root.textContent).toContain('Escritura bloqueada');
+    expect(calls.filter((call) => call.method === 'approve')).toHaveLength(1);
+    expect(text()).toContain('Aplicada y verificada');
+    expect(buttons('Aprobar')).toHaveLength(0);
+    expect(root.querySelectorAll('article')).toHaveLength(1); // updated, not duplicated
   });
 
-  it('shows a proposal before and after, and accepts it once by id', async () => {
-    const host = await mount({
-      status: { target: 'simulator', connected: true, simulated: true, error: null },
-      getPolicy: policy,
-      proposals: [
-        {
-          requestId: 'proposal-1',
-          operation: 'set_tempo',
-          input: { tempo: 100 },
-          preview: [{ field: 'tempo', before: 97, after: 100 }],
-          expiresAt: Date.now() + 60_000,
-        },
-      ],
-      approve: { ok: true, verified: true },
-    });
-    root.querySelector<HTMLButtonElement>('#tab-permissions')?.click();
-    await flush();
-    expect(root.textContent).toContain('Cambiar tempo');
-    expect(root.textContent).toContain('97');
-    expect(root.textContent).toContain('100');
-    expect(root.textContent).toContain('Borrar pistas'); // future operation, shown disabled
+  it('never approves with Enter', async () => {
+    const { calls } = await mount('connected');
+    await say('Crea un clip de 4 compases en la escena 2 de Keys.');
+    const approve = button('Aprobar');
+    approve.focus();
+    approve.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await say('otra cosa');
+    expect(calls.filter((call) => call.method === 'approve')).toHaveLength(0);
+  });
 
-    button('Aceptar una vez')?.click();
+  it('shows a plan with one approval for the success criterion', async () => {
+    const { calls } = await mount('connected');
+    await say('Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI');
+    expect(text()).toContain('Sesión de composición a 85 BPM');
+    expect(text()).toContain('10 pasos');
+    expect(text()).toContain('4 pistas nuevas');
+    button('Aprobar plan (10)').click();
     await flush();
-    expect(host.calls.find((call) => call.method === 'approve')?.params).toEqual({
-      requestId: 'proposal-1',
+    expect(calls.filter((call) => call.method === 'planApprove')).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'approve')).toHaveLength(0);
+    expect(text()).toContain('Aplicado y leído en Live');
+  });
+
+  it('renders model text as text, never as controls', async () => {
+    await mount('connected', {
+      assistantSend: ({ turnId }) => ({
+        turnId,
+        reply: '**Hecho** <button>Aprobar</button> <img src=x onerror=alert(1)>',
+        activity: [],
+        proposals: [],
+        plans: [],
+        cancelled: false,
+      }),
     });
+    await say('hola');
+    const message = root.querySelector('.markdown');
+    expect(message?.querySelector('button, img')).toBeNull();
+    expect(message?.querySelector('strong')?.textContent).toBe('Hecho');
+    expect(message?.textContent).toContain('<button>Aprobar</button>');
+  });
+
+  it('stops writes at once and says so in plain words', async () => {
+    await mount('connected');
+    await say('Crea un clip de 4 compases en la escena 2 de Keys.');
+    button('Bloquear escritura').click();
+    await flush();
+    expect(text()).toContain('Escritura bloqueada');
+    expect(text()).toContain('Anulada por el bloqueo');
+    expect(buttons('Aprobar')).toHaveLength(0);
+  });
+
+  it('keeps the draft while settings are open and closes them with Escape', async () => {
+    await mount('connected');
+    const field = root.querySelector('textarea');
+    if (!field) throw new Error('No composer');
+    field.value = 'borrador sin enviar';
+    field.dispatchEvent(new Event('input'));
+    await flush();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Ajustes"]')?.click();
+    await flush();
+    const dialog = root.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('Permisos y autonomía');
+    dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.querySelector('textarea')?.value).toBe('borrador sin enviar');
+  });
+
+  it('shows only the rules that apply to real Live, with what applies now', async () => {
+    await mount('permissions');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Ajustes"]')?.click();
+    await flush();
+    button('Permisos y autonomía').click();
+    await flush();
+    const dialog = root.querySelector('[role="dialog"]')?.textContent ?? '';
+    expect(dialog).toContain('Ableton Live real');
+    expect(dialog).toContain('Pistas y escenas');
+    expect(dialog).toContain('Ninguna: StudioMate no borra');
+    const allow = [...root.querySelectorAll('[role="radio"]')].filter(
+      (element) => element.textContent.trim() === 'Permitir',
+    );
+    expect(allow).toHaveLength(0); // no permanent "allow" on real Live
+  });
+
+  it('protects a track from the inspector and shows it', async () => {
+    const { calls } = await mount('connected');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Mostrar pistas"]')?.click();
+    await flush();
+    expect(text()).toContain('Protegida'); // Bass already is
+    [...root.querySelectorAll<HTMLButtonElement>('button.name')]
+      .find((element) => element.querySelector('.title')?.textContent === 'Keys')
+      ?.click();
+    await flush();
+    button('Proteger').click();
+    await flush();
+    expect(calls.find((call) => call.method === 'setTrackLock')?.params).toMatchObject({
+      track: { id: 'live-1', name: 'Keys' },
+      locked: true,
+    });
+  });
+
+  it('explains a closed Ableton and offers how to continue', async () => {
+    await mount('disconnected');
+    expect(text()).toContain('Ableton está cerrado o StudioMateProbe no está activo.');
+    expect(buttons('Volver a comprobar')).toHaveLength(1);
+    expect(buttons('Cómo activarlo')).toHaveLength(1);
   });
 });

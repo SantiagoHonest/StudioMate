@@ -366,9 +366,7 @@ function simulateStep(
 /** What a step on something the plan creates will do, from its own arguments. */
 function plannedPreview(step: PlanStep, input: Record<string, unknown>): ChangePreview[] {
   const created = (key: string) =>
-    isRef(step.args[key])
-      ? `(${(step.args[key] as StepRef).$ref.split('.')[0]})`
-      : String(input[key]);
+    isRef(step.args[key]) ? `(${step.args[key].$ref.split('.')[0]})` : String(input[key]);
   switch (step.operation) {
     case 'create_empty_midi_clip':
       return [

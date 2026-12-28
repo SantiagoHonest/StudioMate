@@ -95,9 +95,7 @@ export const handlers: Handlers = {
           devices: chain.devices.map(sanitizeName),
         })),
       })),
-      mixer: track.mixer
-        ? { ...track.mixer, sends: track.mixer.sends.map(safeName) }
-        : (track.mixer ?? null),
+      mixer: track.mixer ? { ...track.mixer, sends: track.mixer.sends.map(safeName) } : null,
     };
   },
 

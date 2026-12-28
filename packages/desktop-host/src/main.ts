@@ -24,7 +24,9 @@ function main(): void {
   const methods = createMethods(session, new Assistant(session, session.directory));
   forwardEvents(session);
   const external = new ExternalServer(session);
-  external.start();
+  external.start().catch(() => {
+    process.stderr.write('External clients are not available: the socket could not open\n');
+  });
 
   const lines = createInterface({ input: process.stdin });
   lines.on('line', (line) => {

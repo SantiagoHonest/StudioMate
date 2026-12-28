@@ -34,7 +34,8 @@
       "../../../packages/ableton/remote-script/StudioMateProbe/__init__.py": "remote-script/StudioMateProbe/__init__.py",
       "../../../packages/ableton/remote-script/StudioMateProbe/bridge.py": "remote-script/StudioMateProbe/bridge.py",
       "../../../packages/ableton/remote-script/StudioMateProbe/reader.py": "remote-script/StudioMateProbe/reader.py",
-      "../../../packages/ableton/remote-script/StudioMateProbe/writer.py": "remote-script/StudioMateProbe/writer.py"
+      "../../../packages/ableton/remote-script/StudioMateProbe/writer.py": "remote-script/StudioMateProbe/writer.py",
+      "../../../packages/ableton/remote-script/StudioMateProbe/changes.py": "remote-script/StudioMateProbe/changes.py"
     },
     "category": "Music",
     "copyright": "Uso privado",

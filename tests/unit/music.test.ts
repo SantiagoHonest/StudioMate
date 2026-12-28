@@ -62,8 +62,14 @@ describe('music arithmetic (Ableton conventions)', () => {
   });
 
   it('rejects notes Live would refuse', () => {
-    expect(() => validateNotes([note(60, 3.5)], 4)).not.toThrow();
-    expect(() => validateNotes([note(60, 4)], 4)).toThrow(/outside the clip/);
-    expect(() => validateNotes([note(60, 0, 0)], 4)).toThrow(/velocity/);
+    expect(() => {
+      validateNotes([note(60, 3.5)], 4);
+    }).not.toThrow();
+    expect(() => {
+      validateNotes([note(60, 4)], 4);
+    }).toThrow(/outside the clip/);
+    expect(() => {
+      validateNotes([note(60, 0, 0)], 4);
+    }).toThrow(/velocity/);
   });
 });

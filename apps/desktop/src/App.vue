@@ -1,170 +1,174 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import StateLabel from './components/StateLabel.vue';
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import AppHeader from './components/AppHeader.vue';
+import ChatPanel from './components/ChatPanel.vue';
+import ContextNotices from './components/ContextNotices.vue';
+import InspectorPanel from './components/InspectorPanel.vue';
+import PairingDialog from './components/PairingDialog.vue';
+import { host } from './host';
 import { t } from './i18n';
+import { useActivityStore } from './stores/activity';
+import { useChatStore } from './stores/chat';
+import { usePermissionsStore } from './stores/permissions';
+import { lastError } from './stores/request';
 import { useStudioStore } from './stores/studio';
-import AssistantView from './views/AssistantView.vue';
-import ConnectionsView from './views/ConnectionsView.vue';
-import PermissionsView from './views/PermissionsView.vue';
-import StudioView from './views/StudioView.vue';
-
-type Tab = 'studio' | 'permissions' | 'connections' | 'assistant';
+import { useUiStore, type SettingsSection } from './stores/ui';
+import OnboardingView from './views/OnboardingView.vue';
+import SettingsDialog from './views/SettingsDialog.vue';
 
 const POLL_MS = 3_000;
-const TABS: Tab[] = ['studio', 'permissions', 'connections', 'assistant'];
-const VIEWS = {
-  studio: StudioView,
-  permissions: PermissionsView,
-  connections: ConnectionsView,
-  assistant: AssistantView,
-};
 
-const store = useStudioStore();
+const studio = useStudioStore();
+const permissions = usePermissionsStore();
+const activity = useActivityStore();
+const chat = useChatStore();
+const ui = useUiStore();
 
-const tab = ref<Tab>('studio');
 let poll: ReturnType<typeof setInterval> | undefined;
+const stops: (() => void)[] = [];
 
-const targetLabel = computed(() => {
-  if (store.status.target === 'ableton') return t('target.live');
-  if (store.status.target === 'simulator') return t('target.simulator');
-  return t('target.none');
-});
-const targetTone = computed(() => {
-  if (store.status.target === null) return 'neutral';
-  return store.status.simulated ? 'warn' : store.status.connected ? 'ok' : 'danger';
-});
-const lockLabel = computed(() =>
-  store.writesLocked ? t('app.unlockWrites') : t('app.lockWrites'),
-);
-const activeView = computed(() => VIEWS[tab.value]);
-const pendingCount = computed(() => store.proposals.length);
-const noHost = computed(() => store.error?.code === 'NO_HOST');
+const showInspector = computed(() => ui.inspectorOpen && !ui.compact);
 
-function toggleLock(): void {
-  void (store.writesLocked ? store.unlockWrites() : store.lockWrites());
+/** Actions offered by notices and errors: each one continues the task where it stopped. */
+async function onAction(action: string): Promise<void> {
+  lastError.value = null;
+  if (action.startsWith('settings:')) {
+    ui.openSettings(action.slice('settings:'.length) as SettingsSection);
+  } else if (action === 'retry') {
+    if (studio.status.target) await studio.connect(studio.status.target);
+  } else if (action === 'pair') {
+    ui.openPairing = true;
+  } else if (action === 'inspector') {
+    if (ui.compact) await ui.setCompact(false);
+    ui.inspectorOpen = true;
+  } else if (action === 'unlock') {
+    await permissions.unlock();
+    await studio.refreshStatus();
+  } else if (action === 'checkProvider') {
+    await chat.loadModels(chat.provider);
+  }
 }
 
-/** Arrow keys move between tabs, as screen-reader users expect from a tab list. */
-function moveTab(step: number): void {
-  const next = (TABS.indexOf(tab.value) + step + TABS.length) % TABS.length;
-  tab.value = TABS[next] ?? 'studio';
-  document.getElementById(`tab-${tab.value}`)?.focus();
+/** Events from the trusted process: cards update in place, external requests are shown. */
+function onHostEvent(event: { event: string; data: unknown }): void {
+  if (event.event === 'proposals' || event.event === 'plans') void activity.refresh();
+  if (event.event === 'policy') {
+    void permissions.refresh();
+    void studio.refreshStatus();
+  }
+  if (event.event === 'external') {
+    const { client } = event.data as { client: string };
+    chat.showExternal(client);
+    void activity.refresh().then(() => {
+      const newest = activity.proposals.find((card) => card.status === 'pending');
+      const plan = activity.plans.find((entry) => entry.status === 'draft');
+      if (newest && newest.origin === client) chat.showProposal(newest.requestId);
+      else if (plan && plan.origin === client) chat.showPlan(plan.id);
+    });
+    ui.notify(t('chat.externalRequest', { client }));
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([
+    studio.refreshStudio(),
+    permissions.refresh(),
+    activity.refresh(),
+    chat.loadSettings(),
+  ]);
+  if (!chat.models[chat.provider]) await chat.loadModels(chat.provider);
 }
 
 onMounted(() => {
-  void store.refreshAll();
+  ui.setTheme(ui.theme);
+  void refreshAll();
+  stops.push(chat.listen(), host().onEvent(onHostEvent));
   poll = setInterval(() => {
-    if (store.status.target !== null) void store.refreshStudio();
-    void store.refreshPermissions();
+    if (studio.status.target !== null) void studio.refreshStudio();
+    permissions.tick();
   }, POLL_MS);
 });
 
 onBeforeUnmount(() => {
   clearInterval(poll);
+  for (const stop of stops) stop();
 });
+
+// Proposals made outside the chat (for example from the inspector) also appear in it.
+watch(
+  () =>
+    activity.proposals.filter((card) => card.status === 'pending').map((card) => card.requestId),
+  (ids) => {
+    for (const id of ids) chat.showProposal(id);
+  },
+);
 </script>
 
 <template>
-  <header class="top">
-    <h1>{{ t('app.title') }}</h1>
-    <StateLabel :tone="targetTone" :text="targetLabel" />
-    <span class="spacer" />
-    <StateLabel
-      :tone="store.writesLocked ? 'danger' : 'neutral'"
-      :text="store.writesLocked ? t('app.writesLocked') : t('app.writesOpen')"
-    />
-    <button
-      type="button"
-      :class="store.writesLocked ? '' : 'danger'"
-      :aria-pressed="store.writesLocked"
-      @click="toggleLock"
-    >
-      {{ lockLabel }}
-    </button>
-  </header>
+  <div class="app" :class="{ compact: ui.compact }">
+    <OnboardingView v-if="ui.onboarding" @pair="ui.openPairing = true" />
+    <template v-else>
+      <AppHeader />
+      <ContextNotices @action="onAction" />
+      <div class="main" :class="{ 'with-inspector': showInspector }">
+        <ChatPanel @action="onAction" />
+        <InspectorPanel v-if="showInspector" @close="ui.inspectorOpen = false" />
+      </div>
+    </template>
 
-  <nav
-    class="tabs"
-    role="tablist"
-    :aria-label="t('app.title')"
-    @keydown.right.prevent="moveTab(1)"
-    @keydown.left.prevent="moveTab(-1)"
-  >
-    <button
-      v-for="name in TABS"
-      :id="`tab-${name}`"
-      :key="name"
-      type="button"
-      role="tab"
-      :aria-selected="tab === name"
-      :tabindex="tab === name ? 0 : -1"
-      @click="tab = name"
-    >
-      {{ t(`nav.${name}`) }}
-      <span v-if="name === 'permissions' && pendingCount > 0">({{ pendingCount }})</span>
-    </button>
-  </nav>
-
-  <main role="tabpanel" :aria-labelledby="`tab-${tab}`">
-    <p v-if="noHost" class="banner danger" role="alert">{{ t('app.noHost') }}</p>
-    <p v-else-if="store.error" class="banner danger row" role="alert">
-      <span>{{ store.error.message }}</span>
-      <button type="button" @click="store.error = null">{{ t('app.dismiss') }}</button>
-    </p>
-    <p v-if="store.status.simulated" class="banner warn">{{ t('target.simulatorWarning') }}</p>
-    <component :is="activeView" />
-  </main>
+    <SettingsDialog v-if="ui.settingsOpen" />
+    <PairingDialog v-if="ui.openPairing" @close="ui.openPairing = false" />
+    <div v-if="ui.toast" class="toast" role="status">{{ ui.toast }}</div>
+  </div>
 </template>
 
 <style scoped>
-.top {
+.app {
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.8rem 1.4rem;
-  background: var(--ink);
-  color: var(--ivory);
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
 }
 
-.top h1 {
-  margin: 0;
-  font-size: 1.3rem;
-}
-
-.top button {
-  background: var(--ivory);
-}
-
-.top .state.neutral {
-  color: #cfc8ba;
-}
-
-.spacer {
+.main {
   flex: 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 0;
+  min-width: 0;
 }
 
-.tabs {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.6rem 1.4rem 0;
-  border-bottom: 1px solid var(--line);
+.main.with-inspector {
+  grid-template-columns: minmax(0, 1fr) 320px;
 }
 
-.tabs button {
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: transparent;
+.toast {
+  position: fixed;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-size: var(--text-s);
 }
 
-.tabs button[aria-selected='true'] {
-  background: var(--paper);
-  border-color: var(--line);
-  font-weight: 600;
-}
+@media (max-width: 900px) {
+  .main.with-inspector {
+    grid-template-columns: 1fr;
+  }
 
-main {
-  padding: 1.2rem 1.4rem;
-  max-width: 1100px;
+  .main.with-inspector :deep(.inspector) {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(360px, 92vw);
+    box-shadow: -8px 0 32px rgb(0 0 0 / 15%);
+  }
 }
 </style>

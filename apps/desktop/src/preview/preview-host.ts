@@ -1,0 +1,523 @@
+import type { HostEvent, HostTransport } from '../host';
+import type {
+  ChangePreview,
+  AssistantSettings,
+  AssistantTurn,
+  Category,
+  Plan,
+  PolicyView,
+  Profile,
+  ProposalCardData,
+  Rule,
+  Status,
+  Studio,
+} from '../types';
+
+/**
+ * A stand-in for the trusted process, for design review in a browser and for interface tests.
+ * Everything here is invented and only exists in development builds.
+ */
+export const PREVIEW_STATES = [
+  'first-open',
+  'disconnected',
+  'connected',
+  'conversation',
+  'pending',
+  'plan',
+  'approved',
+  'conflict',
+  'settings',
+  'permissions',
+  'compact',
+] as const;
+export type PreviewState = (typeof PREVIEW_STATES)[number];
+
+export function previewStateFromUrl(): PreviewState | null {
+  const value = new URLSearchParams(location.search).get('preview');
+  return PREVIEW_STATES.find((state) => state === value) ?? null;
+}
+
+const OPERATIONS: [string, string, Category][] = [
+  ['start_playback', 'Start playback', 'transport'],
+  ['stop_playback', 'Stop playback', 'transport'],
+  ['fire_clip', 'Launch clip', 'transport'],
+  ['fire_scene', 'Launch scene', 'transport'],
+  ['set_song_loop', 'Set loop', 'transport'],
+  ['set_tempo', 'Set tempo', 'transport'],
+  ['create_midi_track', 'Create MIDI track', 'tracks'],
+  ['create_audio_track', 'Create audio track', 'tracks'],
+  ['rename_track', 'Rename track', 'tracks'],
+  ['set_track_color', 'Track color', 'tracks'],
+  ['set_track_arm', 'Arm track', 'tracks'],
+  ['create_scene', 'Create scene', 'tracks'],
+  ['create_empty_midi_clip', 'Create empty MIDI clip', 'clips'],
+  ['add_notes_to_clip', 'Write notes', 'clips'],
+  ['transform_clip_copy', 'Transform a copy', 'clips'],
+  ['duplicate_clip', 'Duplicate clip', 'clips'],
+  ['load_instrument', 'Load instrument', 'instruments'],
+  ['set_device_parameter', 'Set parameter', 'instruments'],
+  ['insert_effect', 'Insert effect', 'effects'],
+  ['set_track_volume', 'Volume', 'mixer'],
+  ['set_track_pan', 'Pan', 'mixer'],
+  ['set_track_mute', 'Mute', 'mixer'],
+  ['set_track_solo', 'Solo', 'mixer'],
+];
+const VERIFIED = ['set_tempo', 'create_midi_track', 'create_empty_midi_clip'];
+
+/** Errors shaped like the host's, so the interface handles them the same way. */
+class PreviewError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const SESSION_STEPS: [string, string, ChangePreview[]][] = [
+  ['tempo', 'set_tempo', [{ field: 'tempo', before: 97, after: 85 }]],
+  ...['Piano', 'Bajo', 'Pulso', 'Atmósfera'].flatMap((name, index) => [
+    [`t${index + 1}`, 'create_midi_track', [{ field: 'trackName', before: null, after: name }]],
+    [
+      `t${index + 1}-clip`,
+      'create_empty_midi_clip',
+      [
+        { field: 'track', before: name, after: name },
+        { field: 'scene', before: 'empty', after: 1 },
+        { field: 'lengthBars', before: null, after: 8 },
+      ],
+    ],
+  ]),
+  ['arm', 'set_track_arm', [{ field: 'arm', before: false, after: true }]],
+] as const;
+
+export function createPreviewHost(state: PreviewState): HostTransport {
+  const listeners = new Set<(event: HostEvent) => void>();
+  const emit = (event: HostEvent['event'], data: unknown = null) => {
+    for (const listener of listeners) listener({ event, data });
+  };
+
+  if (state === 'first-open') localStorage.removeItem('studiomate.onboarded');
+  else localStorage.setItem('studiomate.onboarded', 'true');
+  localStorage.setItem('studiomate.compact', String(state === 'compact'));
+
+  let profile: Profile = state === 'permissions' ? 'custom' : 'assisted';
+  let writesLocked = false;
+  const rules: Record<string, Rule> = {};
+  const lockedTracks = [{ id: 'live-2', name: 'Bass' }];
+  const proposals: ProposalCardData[] = [];
+  const plans: Plan[] = [];
+  let counter = 0;
+
+  const status = (): Status =>
+    state === 'first-open'
+      ? { target: null, connected: false, simulated: false, writes: 'none', error: null }
+      : state === 'disconnected'
+        ? {
+            target: 'ableton',
+            connected: false,
+            simulated: false,
+            writes: 'none',
+            error: 'Ableton Live is not running or StudioMateProbe is not selected',
+          }
+        : {
+            target: 'ableton',
+            connected: true,
+            simulated: false,
+            edition: 'lite',
+            liveVersion: '12.4.17',
+            canWrite: true,
+            paired: true,
+            writes: writesLocked ? 'locked' : profile === 'observer' ? 'read-only' : 'ask',
+            error: null,
+          };
+
+  const studio: Studio = {
+    transport: {
+      isPlaying: false,
+      isRecording: false,
+      tempo: 97,
+      timeSignature: { numerator: 4, denominator: 4 },
+    },
+    liveSet: {
+      trackCount: 4,
+      sceneCount: 8,
+      returnTracks: [
+        { id: 'r1', name: 'A-Reverb' },
+        { id: 'r2', name: 'B-Delay' },
+      ],
+      masterTrack: { id: 'm', name: 'Main' },
+    },
+    selectedTrackId: 'live-1',
+    tracks: [
+      {
+        id: 'live-1',
+        index: 0,
+        name: 'Keys',
+        type: 'midi',
+        instruments: ['Drift'],
+        color: '#ff9447',
+        mute: false,
+        solo: false,
+        arm: false,
+        locked: false,
+      },
+      {
+        id: 'live-2',
+        index: 1,
+        name: 'Bass',
+        type: 'midi',
+        instruments: ['Operator'],
+        color: '#3c8de6',
+        mute: false,
+        solo: false,
+        arm: false,
+        locked: true,
+      },
+      {
+        id: 'live-3',
+        index: 2,
+        name: 'Voz',
+        type: 'audio',
+        instruments: [],
+        color: '#b5e06b',
+        mute: true,
+        solo: false,
+        arm: false,
+        locked: false,
+      },
+      {
+        id: 'live-4',
+        index: 3,
+        name: 'Drums',
+        type: 'midi',
+        instruments: ['Drum Rack'],
+        color: '#e0596b',
+        mute: false,
+        solo: false,
+        arm: true,
+        locked: false,
+      },
+    ],
+  };
+
+  function policy(): PolicyView {
+    return {
+      policy: { profile, rules, lockedTracks, writesLocked },
+      target: 'live',
+      categories: [
+        'transport',
+        'tracks',
+        'clips',
+        'instruments',
+        'effects',
+        'mixer',
+        'destructive',
+      ],
+      operations: OPERATIONS.map(([operation, title, category]) => {
+        const rule = rules[operation] ?? (profile === 'observer' ? 'block' : 'ask');
+        return {
+          operation,
+          title,
+          category,
+          rule,
+          choices: ['ask', 'block'] as Rule[],
+          canGrant: VERIFIED.includes(operation),
+          verifiedInLive: VERIFIED.includes(operation),
+          effective: writesLocked ? 'block' : rule,
+        };
+      }),
+      grants: [],
+    };
+  }
+  if (state === 'permissions') {
+    rules.set_tempo = 'ask';
+    rules.load_instrument = 'block';
+    rules.insert_effect = 'block';
+  }
+
+  function propose(
+    operation: string,
+    preview: ProposalCardData['preview'],
+    input: Record<string, unknown>,
+  ) {
+    const card: ProposalCardData = {
+      requestId: `preview-${++counter}`,
+      operation,
+      origin: 'assistant',
+      preview,
+      input,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 10 * 60_000,
+      status: 'pending',
+    };
+    proposals.unshift(card);
+    return card;
+  }
+
+  function sessionPlan(): Plan {
+    const plan: Plan = {
+      id: `plan-${++counter}`,
+      goal: 'Sesión de composición a 85 BPM',
+      createdAt: Date.now(),
+      origin: 'assistant',
+      fingerprint: 'preview',
+      status: 'draft',
+      failureStrategy: 'stop',
+      resources: { newTracks: 4, newScenes: 0, newClips: 4, trackLimit: 8 },
+      ready: true,
+      steps: SESSION_STEPS.map(([id, operation, preview]) => ({
+        id,
+        operation,
+        args: {},
+        dependsOn: [],
+        excluded: false,
+        rule: 'ask',
+        preview: [...preview],
+        issues: [],
+        status: 'pending',
+      })),
+    } as Plan;
+    plans.unshift(plan);
+    return plan;
+  }
+
+  function reply(text: string): AssistantTurn {
+    const lower = text.toLowerCase();
+    const turn: AssistantTurn = {
+      turnId: '',
+      reply: '',
+      activity: [],
+      proposals: [],
+      plans: [],
+      cancelled: false,
+    };
+    if (lower.includes('sesión') || lower.includes('bpm')) {
+      turn.plans.push(sessionPlan().id);
+      turn.activity = [
+        { name: 'get_studio_state', ok: true },
+        { name: 'propose_plan', ok: true },
+      ];
+      turn.reply =
+        'He preparado un plan con **10 pasos**: tempo a 85 BPM, cuatro pistas MIDI con un clip vacío de 8 compases cada una y el piano armado para tocar.\n\nNo toca ninguna de tus pistas actuales. Revísalo y apruébalo abajo.';
+    } else if (lower.includes('clip')) {
+      turn.proposals.push(
+        propose(
+          'create_empty_midi_clip',
+          [
+            { field: 'track', before: 'Keys', after: 'Keys' },
+            { field: 'scene', before: 'empty', after: 2 },
+            { field: 'lengthBars', before: null, after: 4 },
+            { field: 'lengthBeats', before: null, after: 16 },
+          ],
+          { trackId: 'live-1', slotIndex: 1, lengthBars: 4 },
+        ).requestId,
+      );
+      turn.activity = [
+        { name: 'get_track_details', ok: true },
+        { name: 'create_empty_midi_clip', ok: false, code: 'APPROVAL_REQUIRED' },
+      ];
+      turn.reply =
+        'La escena 2 de **Keys** está vacía. He propuesto crear allí un clip MIDI de 4 compases; espera tu aprobación.';
+    } else {
+      turn.activity = [
+        { name: 'list_tracks', ok: true },
+        { name: 'get_track_details', ok: true },
+      ];
+      turn.reply =
+        'Tienes **4 pistas** abiertas:\n\n- **Keys** (MIDI) · Drift\n- **Bass** (MIDI) · Operator · protegida\n- **Voz** (audio) · silenciada\n- **Drums** (MIDI) · Drum Rack · armada\n\nAdemás hay dos retornos: A-Reverb y B-Delay.';
+    }
+    return turn;
+  }
+
+  const settings: AssistantSettings = {
+    selected: 'ollama',
+    providers: {
+      ollama: { enabled: true, share: 'full', model: 'qwen3:8b' },
+      openai: { enabled: false, share: 'minimal', model: null },
+      anthropic: { enabled: false, share: 'minimal', model: null },
+      compatible: { enabled: false, share: 'minimal', model: null },
+    },
+    info: {
+      ollama: { name: 'Ollama', location: 'local', billing: 'free', needsKey: false },
+      openai: { name: 'OpenAI', location: 'remote', billing: 'api', needsKey: true },
+      anthropic: { name: 'Anthropic', location: 'remote', billing: 'api', needsKey: true },
+      compatible: {
+        name: 'Compatible con OpenAI',
+        location: 'remote',
+        billing: 'api',
+        needsKey: false,
+      },
+    },
+    shareLevels: ['minimal', 'names', 'full'],
+  };
+
+  const handlers: Record<string, (params: Record<string, unknown>) => unknown> = {
+    status,
+    connect: () => status(),
+    disconnect: () => null,
+    studio: () => studio,
+    trackDetails: ({ trackId }) => ({
+      ...studio.tracks.find((track) => track.id === trackId),
+      clips: [{ slotIndex: 0, name: 'Intro', lengthBeats: 16 }],
+      devices: [
+        { index: 0, name: 'Drift' },
+        { index: 1, name: 'Reverb' },
+      ],
+    }),
+    getPolicy: () => policy(),
+    setProfile: ({ profile: next }) => {
+      profile = next as Profile;
+      return policy();
+    },
+    setRule: ({ operation, rule }) => {
+      rules[String(operation)] = rule as Rule;
+      profile = 'custom';
+      return policy();
+    },
+    setTrackLock: () => policy(),
+    lockWrites: () => {
+      writesLocked = true;
+      for (const card of proposals) if (card.status === 'pending') card.status = 'revoked';
+      return policy();
+    },
+    unlockWrites: () => {
+      writesLocked = false;
+      return policy();
+    },
+    grant: () => policy(),
+    revokeGrant: () => policy(),
+    proposals: () => proposals,
+    plans: () => plans,
+    approve: ({ requestId }) => {
+      const card = proposals.find((entry) => entry.requestId === requestId);
+      if (!card) throw new PreviewError('NOT_FOUND', 'That proposal expired or was revoked');
+      if (state === 'conflict') {
+        card.status = 'conflict';
+        card.error = {
+          code: 'CONFLICT',
+          message: 'track changed in Live since the proposal. Propose again.',
+        };
+        return { ok: false, error: card.error };
+      }
+      card.status = 'applied';
+      card.verified = true;
+      return { ok: true, verified: true };
+    },
+    reject: ({ requestId }) => {
+      const card = proposals.find((entry) => entry.requestId === requestId);
+      if (card) card.status = 'rejected';
+      return null;
+    },
+    execute: () => ({ ok: false, error: { code: 'APPROVAL_REQUIRED', message: 'Waiting' } }),
+    planApprove: ({ planId }) => {
+      const plan = plans.find((entry) => entry.id === planId);
+      if (!plan) throw new PreviewError('NOT_FOUND', 'That plan no longer exists');
+      plan.status = 'done';
+      for (const step of plan.steps) step.status = 'done';
+      studio.transport.tempo = 85;
+      return plan;
+    },
+    planCancel: ({ planId }) => {
+      const plan = plans.find((entry) => entry.id === planId);
+      if (plan) plan.status = 'cancelled';
+      return null;
+    },
+    planRefresh: ({ planId }) => plans.find((entry) => entry.id === planId),
+    planEdit: ({ planId }) => plans.find((entry) => entry.id === planId),
+    history: () => [
+      {
+        time: new Date().toISOString(),
+        origin: 'manual',
+        target: 'live',
+        operation: 'set_tempo',
+        outcome: 'approved',
+      },
+      {
+        time: new Date().toISOString(),
+        origin: 'assistant',
+        target: 'live',
+        operation: 'create_midi_track',
+        outcome: 'proposed',
+      },
+    ],
+    scriptStatus: () => ({
+      abletonApps: [{ name: 'Ableton Live 12 Lite', version: '12.4.17' }],
+      userLibraryFound: true,
+      state: state === 'first-open' ? 'absent' : 'installed',
+      withWrites: true,
+      installedVersion: '0.2.0',
+      bundledVersion: '0.3.0',
+      updateAvailable: true,
+      bridgeSocket: state !== 'disconnected',
+      backups: [{ name: '2026-12-27T18-04-11-163Z', version: '0.1.0', withWrites: false }],
+    }),
+    connections: () => ({
+      launch: {
+        command: '/Applications/StudioMate.app/Contents/MacOS/studiomate-host',
+        args: ['--mcp'],
+      },
+      clients: [
+        {
+          id: 'claude-code',
+          name: 'Claude Code',
+          file: '.mcp.json',
+          snippet: '{\n  "mcpServers": {}\n}',
+          check: 'claude mcp list',
+        },
+      ],
+      access: 'read-only',
+    }),
+    assistantSettings: () => settings,
+    providerModels: ({ provider }) => (provider === 'ollama' ? ['qwen3:8b', 'llama3.2:3b'] : []),
+    providerUpdate: () => settings,
+    providerSelect: () => settings,
+    assistantSend: ({ text, turnId }) => {
+      const turn = reply(String(text));
+      turn.turnId = String(turnId);
+      emit('proposals');
+      return turn;
+    },
+    assistantCancel: () => null,
+    assistantReset: () => null,
+  };
+
+  return {
+    call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+      const handler = handlers[method];
+      if (!handler) return Promise.reject(new PreviewError('UNKNOWN_OPERATION', method));
+      try {
+        return Promise.resolve(structuredClone(handler(params)) as T);
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    },
+    native<T>(command: string): Promise<T> {
+      if (command === 'secret_status') {
+        return Promise.resolve({
+          openai: false,
+          anthropic: false,
+          compatible: false,
+          compatibleBaseUrl: null,
+        } as T);
+      }
+      return Promise.resolve(null as T);
+    },
+    onEvent(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+/** What each preview state does after the interface loads, through its real flows. */
+export const PREVIEW_SCRIPTS: Partial<Record<PreviewState, string[]>> = {
+  conversation: ['Muéstrame las pistas que tengo abiertas.'],
+  pending: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
+  approved: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
+  conflict: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
+  plan: [
+    'Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI llamadas Piano, Bajo, Pulso y Atmósfera. Crea clips vacíos de ocho compases, prepara el piano para tocar y conserva el material existente.',
+  ],
+  compact: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
+};

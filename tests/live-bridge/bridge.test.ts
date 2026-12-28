@@ -390,6 +390,107 @@ describe('pairing and signed changes (fake Live)', () => {
     ).toMatchObject({ error: { code: 'PERMISSION_DENIED' } });
   });
 
+  it('applies each change kind through the signed bridge and keeps the original material', async () => {
+    const desktop = new Executor({
+      adapter,
+      policy: () => presetPolicy('assisted'),
+      proposals: new MemoryProposalStore(),
+      allowLiveWrites: true,
+    });
+    let n = 0;
+    // As if part of a plan the person approved in StudioMate Desktop.
+    const apply = async (operation: string, args: Record<string, unknown>) => {
+      const result = await desktop.execute(
+        operation,
+        { requestId: `kinds-step-${++n}`, ...args },
+        undefined,
+        { preApproved: true },
+      );
+      if (!result.ok) throw new Error(`${operation}: ${JSON.stringify(result.error)}`);
+      return (result as { data: Record<string, unknown> }).data;
+    };
+    const intro = await adapter.getClipNotes('live-1000', 0, 0, 100, signal());
+
+    const piano = await apply('create_midi_track', { name: 'Piano' });
+    const trackId = String(piano.id);
+    expect(piano).toMatchObject({ name: 'Piano', type: 'midi' });
+    expect(await apply('set_track_color', { trackId, color: '#3366ff' })).toMatchObject({
+      color: '#3366ff',
+    });
+    expect(await apply('set_track_arm', { trackId, armed: true })).toMatchObject({ arm: true });
+    expect(await apply('set_track_mute', { trackId, muted: true })).toMatchObject({ mute: true });
+    await apply('set_track_volume', { trackId, db: -6 });
+    await apply('set_track_pan', { trackId, pan: 20 });
+    expect((await adapter.getTrack(trackId, signal())).mixer).toMatchObject({ pan: '20R' });
+    expect(await apply('create_scene', { name: 'Coro' })).toMatchObject({ sceneIndex: 2 });
+
+    await apply('create_empty_midi_clip', { trackId, slotIndex: 0, lengthBars: 2 });
+    const notes = [
+      { pitch: 'C3', start: 0, duration: 1, velocity: 90 },
+      { pitch: 64, start: 1, duration: 0.5 },
+    ];
+    expect(await apply('add_notes_to_clip', { trackId, slotIndex: 0, notes })).toMatchObject({
+      noteCount: 2,
+    });
+    expect((await adapter.getClipNotes(trackId, 0, 0, 100, signal())).notes).toMatchObject([
+      { pitch: 60, velocity: 90 },
+      { pitch: 64, velocity: 100 },
+    ]);
+    await apply('set_clip_loop', { trackId, slotIndex: 0, startBeats: 0, endBeats: 3 });
+
+    // Edits on existing material go to a copy; the original keeps its notes.
+    await apply('transform_clip_copy', {
+      trackId: 'live-1000',
+      slotIndex: 0,
+      targetTrackId: trackId,
+      targetSlotIndex: 1,
+      transpose: 12,
+    });
+    expect((await adapter.getClipNotes(trackId, 1, 0, 100, signal())).notes).toMatchObject([
+      { pitch: 72 },
+    ]);
+    await apply('duplicate_clip', { trackId: 'live-1000', slotIndex: 0, targetSlotIndex: 2 });
+    expect(await adapter.getClipNotes('live-1000', 0, 0, 100, signal())).toEqual(intro);
+
+    const found = await adapter.searchLibrary('sounds', 'piano', 10, signal());
+    const grand = found.matches.find((match) => match.name === 'Grand Piano');
+    expect(grand).toMatchObject({ isLoadable: true });
+    await apply('load_instrument', {
+      trackId,
+      category: 'sounds',
+      path: grand?.path,
+      itemName: 'Grand Piano',
+    });
+    expect((await adapter.getTrack(trackId, signal())).instruments).toEqual(['Grand Piano']);
+    expect(
+      await desktop.execute(
+        'load_instrument',
+        {
+          requestId: 'kinds-again',
+          trackId,
+          category: 'sounds',
+          path: grand?.path,
+          itemName: 'Grand Piano',
+        },
+        undefined,
+        { preApproved: true },
+      ),
+    ).toMatchObject({ error: { code: 'CONFLICT' } }); // never replaces an instrument
+    await apply('set_device_parameter', {
+      trackId,
+      deviceIndex: 0,
+      parameterIndex: 0,
+      parameterName: 'Dry/Wet',
+      value: 0.25,
+    });
+
+    await apply('fire_clip', { trackId, slotIndex: 0 });
+    await apply('start_playback', {});
+    expect((await adapter.getTransport(signal())).isPlaying).toBe(true);
+    await apply('stop_playback', {});
+    expect((await adapter.getTransport(signal())).isPlaying).toBe(false);
+  });
+
   it('refuses pairing on a read-only installation', async () => {
     await stop(fake, 'SIGKILL');
     fake = await startFakeLive('--read-only');

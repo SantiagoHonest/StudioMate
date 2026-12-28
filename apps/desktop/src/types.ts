@@ -2,16 +2,20 @@
 
 export type Rule = 'auto' | 'ask' | 'block';
 export type Profile = 'observer' | 'assisted' | 'custom' | 'creative';
-export type WriteOperation = 'set_tempo' | 'create_midi_track' | 'create_empty_midi_clip';
+export type Target = 'simulator' | 'ableton';
+export type WriteState = 'none' | 'locked' | 'read-only' | 'ask' | 'autonomy';
+export type Category =
+  'transport' | 'tracks' | 'clips' | 'instruments' | 'effects' | 'mixer' | 'destructive';
 
 export interface Status {
-  target: 'simulator' | 'ableton' | null;
+  target: Target | null;
   connected: boolean;
   simulated: boolean;
   edition?: string;
   liveVersion?: string | null;
   canWrite?: boolean;
   paired?: boolean;
+  writes: WriteState;
   error: string | null;
 }
 
@@ -19,54 +23,128 @@ export interface Track {
   id: string;
   index: number;
   name: string;
+  /** 'midi', 'audio' or another kind Live may add. */
   type: string;
   instruments: string[];
+  color?: string;
+  mute?: boolean;
+  solo?: boolean;
+  arm?: boolean | null;
   locked: boolean;
 }
 
+export interface Transport {
+  isPlaying: boolean;
+  isRecording: boolean | null;
+  tempo: number;
+  timeSignature: { numerator: number; denominator: number };
+}
+
 export interface Studio {
-  transport: {
-    isPlaying: boolean;
-    isRecording: boolean | null;
-    tempo: number;
-    timeSignature: { numerator: number; denominator: number };
-  };
+  transport: Transport;
   liveSet: {
     trackCount: number;
     sceneCount: number;
     returnTracks: { id: string; name: string }[];
     masterTrack: { id: string; name: string } | null;
   };
+  selectedTrackId: string | null;
   tracks: Track[];
+}
+
+export interface TrackDetails extends Track {
+  clips: { slotIndex: number; name: string; lengthBeats: number; isPlaying?: boolean }[];
+  devices: { index: number; name: string; className?: string }[];
+}
+
+export interface OperationRow {
+  operation: string;
+  title: string;
+  category: Category;
+  rule: Rule;
+  choices: Rule[];
+  canGrant: boolean;
+  verifiedInLive: boolean;
+  effective: Rule;
+}
+
+export interface GrantView {
+  id: string;
+  operations: string[];
+  expiresAt: number | null;
+  createdAt: number;
 }
 
 export interface PolicyView {
   policy: {
     profile: Profile;
-    rules: Record<WriteOperation, Rule>;
+    rules: Record<string, Rule>;
     lockedTracks: { id: string; name: string }[];
     writesLocked: boolean;
   };
-  operations: {
-    operation: WriteOperation;
-    rule: Rule;
-    effective: { simulator: Rule; live: Rule };
-  }[];
-  future: string[];
+  target: 'simulator' | 'live';
+  categories: Category[];
+  operations: OperationRow[];
+  grants: GrantView[];
 }
 
 export interface ChangePreview {
   field: string;
-  before: string | number | null;
-  after: string | number | null;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
 }
 
-export interface ProposalView {
+export type CardStatus =
+  | 'pending'
+  | 'executing'
+  | 'applied'
+  | 'rejected'
+  | 'expired'
+  | 'revoked'
+  | 'conflict'
+  | 'failed'
+  | 'unknown';
+
+export interface ProposalCardData {
   requestId: string;
-  operation: WriteOperation;
-  input: Record<string, unknown>;
+  operation: string;
+  origin: string;
   preview: ChangePreview[];
+  input: Record<string, unknown>;
+  createdAt: number;
   expiresAt: number;
+  status: CardStatus;
+  verified?: boolean;
+  error?: { code: string; message: string };
+}
+
+export type StepStatus = 'pending' | 'skipped' | 'running' | 'done' | 'failed' | 'not-run';
+export type PlanStatus =
+  'draft' | 'approved' | 'running' | 'done' | 'partial' | 'failed' | 'cancelled';
+
+export interface PlanStep {
+  id: string;
+  operation: string;
+  args: Record<string, unknown>;
+  dependsOn: string[];
+  excluded: boolean;
+  rule: Rule;
+  preview: ChangePreview[];
+  issues: string[];
+  status: StepStatus;
+  error?: { code: string; message: string };
+}
+
+export interface Plan {
+  id: string;
+  goal: string;
+  createdAt: number;
+  origin: string;
+  steps: PlanStep[];
+  fingerprint: string;
+  status: PlanStatus;
+  resources: { newTracks: number; newScenes: number; newClips: number; trackLimit: number | null };
+  ready: boolean;
 }
 
 export interface HistoryEntry {
@@ -75,20 +153,18 @@ export interface HistoryEntry {
   target: string;
   operation: string;
   outcome: string;
-  verified?: boolean;
-}
-
-export interface OperationResult {
-  ok: boolean;
-  error?: { code: string; message: string };
-  data?: unknown;
-  verified?: boolean;
 }
 
 export interface ScriptStatus {
-  destination: string;
+  abletonApps: { name: string; version: string | null }[];
+  userLibraryFound: boolean;
   state: 'absent' | 'installed' | 'outdated' | 'modified' | 'foreign';
   withWrites: boolean | null;
+  installedVersion: string | null;
+  bundledVersion: string | null;
+  updateAvailable: boolean;
+  bridgeSocket: boolean;
+  backups: { name: string; version: string | null; withWrites: boolean | null }[];
 }
 
 export interface ClientExample {
@@ -99,35 +175,45 @@ export interface ClientExample {
   check: string;
 }
 
-export interface Provider {
-  id: string;
-  name: string;
-  enabled: boolean;
-  implemented: boolean;
-  location: 'local' | 'remote';
-  billing: 'free' | 'api';
-  shares: string;
+export interface Connections {
+  launch: { command: string; args: string[] };
+  clients: ClientExample[];
+  access: string;
 }
 
-export interface Connections {
-  clients: ClientExample[];
-  providers: Provider[];
+export type ProviderId = 'ollama' | 'openai' | 'anthropic' | 'compatible';
+export type ShareLevel = 'minimal' | 'names' | 'full';
+
+export interface AssistantSettings {
+  selected: ProviderId;
+  providers: Record<ProviderId, { enabled: boolean; share: ShareLevel; model: string | null }>;
+  info: Record<
+    ProviderId,
+    { name: string; location: 'local' | 'remote'; billing: 'free' | 'api'; needsKey: boolean }
+  >;
+  shareLevels: ShareLevel[];
+}
+
+export interface SecretStatus {
+  openai: boolean;
+  anthropic: boolean;
+  compatible: boolean;
+  compatibleBaseUrl: string | null;
 }
 
 export interface AssistantTurn {
+  turnId: string;
   reply: string;
-  toolCalls: { name: string; ok: boolean; code?: string }[];
-  proposed: number;
+  activity: { name: string; ok: boolean; code?: string }[];
+  proposals: string[];
+  plans: string[];
+  cancelled: boolean;
 }
 
-export interface ChatEntry {
-  role: 'user' | 'assistant';
-  text: string;
-  turn?: AssistantTurn;
-}
-
-export interface PlanStep {
-  operation: string;
-  rule: Rule;
-  preview: ChangePreview[];
+export interface OperationResult {
+  ok: boolean;
+  error?: { code: string; message: string };
+  data?: unknown;
+  verified?: boolean;
+  requestId?: string;
 }

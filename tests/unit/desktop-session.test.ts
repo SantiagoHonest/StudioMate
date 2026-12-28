@@ -287,7 +287,7 @@ describe('plans', () => {
     }));
     const tooMany = await session.proposePlan('Muchas pistas', many, 'manual');
     expect(tooMany.ready).toBe(false);
-    expect(tooMany.steps.at(-1)?.issues.join(' ')).toMatch(/limit|límite/i);
+    expect(tooMany.steps.at(-1)?.issues.join(' ')).toMatch(/allows 8 tracks/);
     await expect(session.approvePlan(tooMany.id, tooMany.fingerprint)).rejects.toMatchObject({
       code: 'CONFLICT',
     });
@@ -387,7 +387,11 @@ describe('built-in assistant', () => {
     expect(() => assistant.updateProvider('openai', { enabled: true })).toThrow(/cost/);
     assistant.updateProvider('openai', { enabled: true, acceptCost: true });
     await assistant.send({ provider: 'openai', model: 'x', text: 'Hola', turnId: 't' });
-    expect(seen[0]?.tools).toEqual(['get_capabilities', 'get_transport_state', 'get_song_position']);
+    expect(seen[0]?.tools).toEqual([
+      'get_capabilities',
+      'get_transport_state',
+      'get_song_position',
+    ]);
     const stored = await readFile(join(directory, 'providers.json'), 'utf8');
     expect(stored).toContain('"share": "minimal"');
   });
@@ -399,7 +403,9 @@ describe('built-in assistant', () => {
       models: () => Promise.resolve([]),
       chat: ({ signal }) =>
         new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(new Error('aborted')));
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
         }),
     }));
     const pending = send(assistant, 'Hola');
@@ -443,10 +449,10 @@ describe('built-in assistant', () => {
 describe('external clients through StudioMate Desktop', () => {
   it('turns their changes into proposals the person sees, with the declared origin', async () => {
     await session.connect('simulator');
-    await session.setProfile('creative'); // even "allow" asks when the request is external…
-    await session.grant(['set_tempo'], 10); // …and so do grants
+    await session.setProfile('assisted');
+    await session.grant(['set_tempo'], 10); // grants are for the app's own conversation only
     const server = new ExternalServer(session);
-    server.start();
+    await server.start();
     try {
       expect((await stat(desktopSocketPath(directory))).mode & 0o777).toBe(0o600);
       const link = new DesktopLink('Claude Code', directory);

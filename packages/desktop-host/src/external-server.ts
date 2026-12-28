@@ -25,12 +25,23 @@ export class ExternalServer {
 
   constructor(private readonly session: StudioSession) {}
 
-  start(): void {
+  /** Resolves once listening; the folder is private to this user and the socket too. */
+  start(): Promise<void> {
     const path = desktopSocketPath(this.session.directory);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    chmodSync(dirname(path), 0o700);
     rmSync(path, { force: true }); // a stale socket from a previous run
-    this.server = createServer((socket) => this.accept(socket));
-    this.server.listen({ path }, () => chmodSync(path, 0o600));
+    const server = createServer((socket) => {
+      this.accept(socket);
+    });
+    this.server = server;
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen({ path }, () => {
+        chmodSync(path, 0o600);
+        resolve();
+      });
+    });
   }
 
   stop(): void {

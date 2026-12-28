@@ -67,6 +67,8 @@ export interface ProposalCard {
   operation: string;
   origin: string;
   preview: ChangePreview[];
+  /** What was asked, so the person can change a value and propose it again. */
+  input: Record<string, unknown>;
   createdAt: number;
   expiresAt: number;
   status: CardStatus;
@@ -385,7 +387,7 @@ export class StudioSession {
     for (const card of this.cards.values()) {
       if (card.status === 'pending' && !this.proposals.get(card.requestId)) card.status = 'expired';
     }
-    return [...this.cards.values()].sort((a, b) => b.createdAt - a.createdAt);
+    return [...this.cards.values()].reverse(); // insertion order, newest first
   }
 
   /** The only path that applies a proposed change to real Live. Works once per proposal. */
@@ -615,6 +617,9 @@ export class StudioSession {
       operation: proposal.operation,
       origin,
       preview: proposal.preview,
+      input: Object.fromEntries(
+        Object.entries(proposal.input).filter(([key]) => key !== 'requestId'),
+      ),
       createdAt: proposal.createdAt,
       expiresAt: proposal.expiresAt,
       status: 'pending',

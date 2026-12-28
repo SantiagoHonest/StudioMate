@@ -1,4 +1,13 @@
-import { decide, policyForMode, presetPolicy, type Policy } from '@studiomate/core';
+import {
+  allowedRules,
+  canGrant,
+  completeRules,
+  decide,
+  policyForMode,
+  presetPolicy,
+  type Policy,
+  type WriteOperation,
+} from '@studiomate/core';
 import { describe, expect, it } from 'vitest';
 
 const custom = (changes: Partial<Policy>): Policy => ({ ...presetPolicy('custom'), ...changes });
@@ -38,5 +47,60 @@ describe('shared permission policy', () => {
     expect(decide(protectedBass, { ...clip, track: { id: 'track-2', name: 'Keys' } }).rule).toBe(
       'auto',
     );
+  });
+});
+
+describe('temporary authorizations', () => {
+  const assisted = presetPolicy('assisted');
+  const now = 1_000_000;
+  const grant = (
+    operations: WriteOperation[],
+    target: 'live' | 'simulator',
+    expiresAt: number | null,
+  ) => ({
+    id: 'g1',
+    operations,
+    target,
+    identity: 'session-1:set-1:key-1',
+    expiresAt,
+    createdAt: now,
+  });
+  const ask = (policy: Policy, operation: WriteOperation, extra = {}) =>
+    decide(policy, {
+      operation,
+      target: 'live',
+      identity: 'session-1:set-1:key-1',
+      now,
+      ...extra,
+    }).rule;
+
+  it('make verified operations automatic on Live, only while valid and for this set', () => {
+    const policy = {
+      ...assisted,
+      grants: [grant(['set_tempo', 'rename_track'], 'live', now + 60_000)],
+    };
+    expect(ask(policy, 'set_tempo')).toBe('auto');
+    expect(ask(policy, 'rename_track')).toBe('ask'); // not yet verified for autonomy in Live
+    expect(ask(policy, 'set_tempo', { now: now + 61_000 })).toBe('ask'); // expired
+    expect(ask(policy, 'set_tempo', { identity: 'session-2:set-1:key-1' })).toBe('ask'); // new set
+    expect(ask(policy, 'set_tempo', { origin: 'external' })).toBe('ask');
+    expect(ask({ ...policy, writesLocked: true }, 'set_tempo')).toBe('block');
+    expect(ask({ ...policy, rules: { ...policy.rules, set_tempo: 'block' } }, 'set_tempo')).toBe(
+      'block',
+    );
+  });
+
+  it('only offer the rules that can apply on each target', () => {
+    expect(allowedRules('live')).toEqual(['ask', 'block']);
+    expect(allowedRules('simulator')).toEqual(['auto', 'ask', 'block']);
+    expect(canGrant('rename_track', 'live')).toBe(false);
+    expect(canGrant('create_midi_track', 'live')).toBe(true);
+  });
+
+  it('start every new operation blocked when stored rules miss it', () => {
+    expect(completeRules({ set_tempo: 'ask' })).toMatchObject({
+      set_tempo: 'ask',
+      load_instrument: 'block',
+    });
   });
 });

@@ -153,7 +153,8 @@ export function decide(policy: Policy, request: DecisionRequest): Decision {
 
   const rule = policy.rules[operation];
   if (rule === 'block') return { rule, reason: `Rule for ${operation}: block` };
-  const grant = activeGrant(policy, request, request.now);
+  // Temporary authorizations are for the person's own conversation, never for other clients.
+  const grant = request.origin === 'external' ? null : activeGrant(policy, request, request.now);
 
   if (target === 'simulator') {
     if (rule === 'auto') return { rule, reason: `Rule for ${operation}: automatic` };
@@ -165,11 +166,9 @@ export function decide(policy: Policy, request: DecisionRequest): Decision {
   // Real Live: autonomy is never a stored setting, only a temporary authorization the person
   // gives in the app, for verified operations, and never for external clients.
   if (!grant) return { rule: 'ask', reason: 'Changes to real Live are approved in the app' };
+  // (external requests never reach here with a grant: they always ask)
   if (!LIVE_AUTO_ELIGIBLE.includes(operation)) {
     return { rule: 'ask', reason: 'This change is not yet verified for automatic use in Live' };
-  }
-  if (request.origin === 'external') {
-    return { rule: 'ask', reason: 'Changes from external clients are always approved in the app' };
   }
   return { rule: 'auto', reason: 'Allowed by a temporary authorization', grantId: grant.id };
 }
