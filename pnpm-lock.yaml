@@ -26,6 +26,9 @@ importers:
       '@studiomate/desktop-host':
         specifier: workspace:*
         version: link:packages/desktop-host
+      '@studiomate/mcp-server':
+        specifier: workspace:*
+        version: link:packages/mcp-server
       '@studiomate/simulator':
         specifier: workspace:*
         version: link:packages/simulator

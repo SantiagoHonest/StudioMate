@@ -2,6 +2,7 @@ export * from './assistant.js';
 export * from './connections.js';
 export * from './history.js';
 export * from './events.js';
+export * from './external-server.js';
 export * from './provider-settings.js';
 export * from './providers.js';
 export * from './policy-store.js';

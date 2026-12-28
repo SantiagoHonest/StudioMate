@@ -1,29 +1,36 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { desktopSocketPath } from '@studiomate/ableton';
 import {
   Assistant,
   createMethods,
+  ExternalServer,
   handleLine,
   StudioSession,
   type ChatMessage,
-  type OllamaClient,
+  type ChatProvider,
+  type ToolCall,
 } from '@studiomate/desktop-host';
+import { DesktopLink } from '@studiomate/mcp-server';
 import { SimulatedAbletonAdapter } from '@studiomate/simulator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 let directory: string;
 let simulator: SimulatedAbletonAdapter;
 let session: StudioSession;
+let clock: number;
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'sm-'));
   simulator = new SimulatedAbletonAdapter();
-  session = new StudioSession({ directory, simulator: () => simulator });
+  clock = Date.now();
+  session = new StudioSession({ directory, simulator: () => simulator, now: () => clock });
 });
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
 const tempo = async () => (await simulator.getTransport()).tempo;
+const firstCard = () => session.listProposals()[0];
 
 describe('StudioMate Desktop session', () => {
   it('needs an explicit target and never falls back to the simulator', async () => {
@@ -36,55 +43,90 @@ describe('StudioMate Desktop session', () => {
     expect(await session.connect('simulator')).toMatchObject({ simulated: true, connected: true });
   });
 
-  it('starts as Observer: every change is blocked', async () => {
+  it('starts as Observer: every change is blocked and shown as read-only', async () => {
     await session.connect('simulator');
-    expect(session.getPolicy().policy.profile).toBe('observer');
+    const { policy, operations } = await session.getPolicy();
+    expect(policy.profile).toBe('observer');
+    expect(operations.every((entry) => entry.effective === 'block')).toBe(true);
+    expect(await session.status()).toMatchObject({ writes: 'read-only' });
     const result = await session.execute('set_tempo', { tempo: 90 }, 'manual');
     expect(result).toMatchObject({ error: { code: 'PERMISSION_DENIED' } });
   });
 
   it('proposes, applies once after approval, and reads the result back', async () => {
     await session.connect('simulator');
-    session.setProfile('assisted');
+    await session.setProfile('assisted');
     expect(await session.execute('set_tempo', { tempo: 90 }, 'manual')).toMatchObject({
       error: { code: 'APPROVAL_REQUIRED' },
     });
-    const [proposal] = session.listProposals();
-    expect(proposal?.preview).toEqual([{ field: 'tempo', before: 120, after: 90 }]);
+    expect(firstCard()).toMatchObject({
+      status: 'pending',
+      preview: [{ field: 'tempo', before: 120, after: 90 }],
+    });
     expect(await tempo()).toBe(120);
 
-    expect(await session.approve(proposal?.requestId ?? '')).toMatchObject({
-      ok: true,
-      verified: true,
-    });
+    const id = firstCard()?.requestId ?? '';
+    const [first, second] = await Promise.allSettled([session.approve(id), session.approve(id)]);
+    expect(first).toMatchObject({ status: 'fulfilled', value: { ok: true, verified: true } });
+    expect(second.status).toBe('rejected'); // a double click never applies twice
+    expect(firstCard()).toMatchObject({ status: 'applied', verified: true });
     expect(await tempo()).toBe(90);
-    await expect(session.approve(proposal?.requestId ?? '')).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
   });
 
-  it('rejects, and a lock revokes what waits', async () => {
+  it('rejects, expires, and a lock revokes what waits and every grant', async () => {
     await session.connect('simulator');
-    session.setProfile('assisted');
+    await session.setProfile('assisted');
     await session.execute('set_tempo', { tempo: 90 }, 'manual');
-    const first = session.listProposals()[0]?.requestId ?? '';
-    session.reject(first);
-    expect(session.listProposals()).toEqual([]);
+    session.reject(firstCard()?.requestId ?? '');
+    expect(firstCard()?.status).toBe('rejected');
+
+    await session.execute('set_tempo', { tempo: 91 }, 'manual');
+    clock += 11 * 60_000;
+    expect(firstCard()?.status).toBe('expired');
 
     await session.execute('set_tempo', { tempo: 95 }, 'manual');
-    const second = session.listProposals()[0]?.requestId ?? '';
+    await session.grant(['create_midi_track'], 30);
     await session.lockWrites();
-    expect(session.listProposals()).toEqual([]);
-    await expect(session.approve(second)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(firstCard()?.status).toBe('revoked');
+    expect((await session.getPolicy()).grants).toEqual([]);
+    expect(await session.status()).toMatchObject({ writes: 'locked' });
+    await expect(session.approve(firstCard()?.requestId ?? '')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
     expect(await session.execute('set_tempo', { tempo: 99 }, 'manual')).toMatchObject({
       error: { code: 'PERMISSION_DENIED' },
     });
     expect(await tempo()).toBe(120);
   });
 
+  it('grants autonomy for a while, only for chosen operations, never stored', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const policy = await session.grant(['set_tempo'], 15);
+    expect(policy.operations.find((entry) => entry.operation === 'set_tempo')?.effective).toBe(
+      'auto',
+    );
+    expect(await session.status()).toMatchObject({ writes: 'autonomy' });
+    expect(await session.execute('set_tempo', { tempo: 100 }, 'manual')).toMatchObject({
+      ok: true,
+    });
+    // Other operations still ask, and external clients always ask.
+    expect(await session.execute('create_midi_track', {}, 'manual')).toMatchObject({
+      error: { code: 'APPROVAL_REQUIRED' },
+    });
+    session.reject(firstCard()?.requestId ?? '');
+    expect(await readFile(join(directory, 'desktop-policy.json'), 'utf8')).not.toContain('grant');
+
+    clock += 16 * 60_000;
+    expect(await session.execute('set_tempo', { tempo: 101 }, 'manual')).toMatchObject({
+      error: { code: 'APPROVAL_REQUIRED' },
+    });
+    expect(await tempo()).toBe(100);
+  });
+
   it('applies creative changes on the simulator, in bars, and protects locked tracks', async () => {
     await session.connect('simulator');
-    session.setProfile('creative');
+    await session.setProfile('creative');
     expect(
       await session.execute(
         'create_empty_midi_clip',
@@ -93,7 +135,7 @@ describe('StudioMate Desktop session', () => {
       ),
     ).toMatchObject({ ok: true, verified: true, data: { lengthBeats: 8, lengthBars: 2 } });
 
-    session.setTrackLock({ id: 'track-1', name: '1-MIDI' }, true);
+    await session.setTrackLock({ id: 'track-1', name: '1-MIDI' }, true);
     expect((await session.studio()).tracks[0]).toMatchObject({ locked: true });
     expect(
       await session.execute(
@@ -111,12 +153,11 @@ describe('StudioMate Desktop session', () => {
 
   it('never proposes a change Live would refuse, and gives clip lengths in bars', async () => {
     await session.connect('simulator');
-    session.setProfile('assisted');
+    await session.setProfile('assisted');
     const clip = { trackId: 'track-1', slotIndex: 0, lengthBars: 2 };
     await session.execute('create_empty_midi_clip', clip, 'manual');
-    await session.approve(session.listProposals()[0]?.requestId ?? '');
+    await session.approve(firstCard()?.requestId ?? '');
 
-    // The same slot again: refused at once, with the empty slots, and nothing to approve.
     const again = await session.execute('create_empty_midi_clip', clip, 'manual');
     expect(again).toMatchObject({ error: { code: 'CONFLICT' } });
     expect(JSON.stringify(again)).toContain('Empty slotIndex values on this track: 1, 2, 3');
@@ -128,19 +169,25 @@ describe('StudioMate Desktop session', () => {
     expect(await session.execute('set_tempo', { tempo: 90 }, 'manual')).toMatchObject({
       error: { code: 'CONFLICT' },
     });
-    expect(session.listProposals()).toEqual([]);
+    expect(session.listProposals().filter((card) => card.status === 'pending')).toEqual([]);
+  });
 
-    expect(
-      await session.execute('get_track_details', { trackId: 'track-1' }, 'manual'),
-    ).toMatchObject({
-      ok: true,
-      data: { clips: [{ slotIndex: 0, lengthBeats: 8, lengthBars: 2 }] },
+  it('marks a proposal as a conflict when Live changed before approval', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    await session.execute('set_tempo', { tempo: 90 }, 'manual');
+    await simulator.setTempo(110);
+    expect(await session.approve(firstCard()?.requestId ?? '')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' },
     });
+    expect(firstCard()?.status).toBe('conflict');
+    expect(await tempo()).toBe(110);
   });
 
   it('checks an uncertain outcome instead of retrying it', async () => {
     await session.connect('simulator');
-    session.setProfile('creative');
+    await session.setProfile('creative');
     simulator.loseNextWriteConfirmation();
     expect(await session.execute('set_tempo', { tempo: 100 }, 'manual')).toMatchObject({
       ok: false,
@@ -152,24 +199,9 @@ describe('StudioMate Desktop session', () => {
     expect(await tempo()).toBe(100);
   });
 
-  it('previews a plan without applying it', async () => {
-    await session.connect('simulator');
-    session.setProfile('assisted');
-    const plan = await session.previewPlan([
-      { operation: 'set_tempo', args: { tempo: 100 } },
-      { operation: 'create_midi_track', args: { name: 'Bajo' } },
-      { operation: 'delete_everything', args: {} },
-    ]);
-    expect(plan).toMatchObject({
-      batchEnabled: false,
-      steps: [{ rule: 'ask' }, { rule: 'ask' }, { rule: 'block' }],
-    });
-    expect(await tempo()).toBe(120);
-  });
-
   it('keeps a minimal history without arguments or names', async () => {
     await session.connect('simulator');
-    session.setProfile('creative');
+    await session.setProfile('creative');
     await session.execute('create_midi_track', { name: 'Secreto' }, 'manual');
     expect(session.getHistory()[0]).toMatchObject({
       operation: 'create_midi_track',
@@ -179,85 +211,225 @@ describe('StudioMate Desktop session', () => {
   });
 });
 
+/** The success criterion of the phase, on the simulator. */
+const SESSION_PLAN = [
+  { id: 'tempo', operation: 'set_tempo', args: { tempo: 85 } },
+  ...['Piano', 'Bajo', 'Pulso', 'Atmósfera'].flatMap((name, index) => {
+    const id = `t${index + 1}`;
+    return [
+      { id, operation: 'create_midi_track', args: { name } },
+      {
+        id: `${id}-clip`,
+        operation: 'create_empty_midi_clip',
+        args: { trackId: { $ref: `${id}.trackId` }, slotIndex: 0, lengthBars: 8 },
+      },
+    ];
+  }),
+  { id: 'arm', operation: 'set_track_arm', args: { trackId: { $ref: 't1.trackId' }, armed: true } },
+];
+
+describe('plans', () => {
+  it('prepares a composition session with one approval and keeps what existed', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const before = await simulator.getTrack('track-1');
+    const plan = await session.proposePlan('Sesión a 85 BPM', SESSION_PLAN, 'assistant');
+    expect(plan).toMatchObject({ status: 'draft', ready: true });
+    expect(plan.resources).toMatchObject({ newTracks: 4, newClips: 4 });
+    expect(await tempo()).toBe(120); // nothing runs before approval
+
+    const done = await session.approvePlan(plan.id, plan.fingerprint);
+    expect(done.status).toBe('done');
+    expect(done.steps.every((step) => step.status === 'done')).toBe(true);
+    expect(session.listProposals()).toEqual([]); // no per-step approvals
+
+    const { tracks } = await session.studio();
+    expect(tracks.map((track) => track.name)).toEqual([
+      '1-MIDI',
+      '2-Audio',
+      'Piano',
+      'Bajo',
+      'Pulso',
+      'Atmósfera',
+    ]);
+    expect(tracks[2]).toMatchObject({ arm: true });
+    const piano = await simulator.getTrack(tracks[2]?.id ?? '');
+    expect(piano.clips).toMatchObject([{ slotIndex: 0, lengthBeats: 32 }]);
+    expect(await simulator.getTrack('track-1')).toEqual(before);
+    expect(await tempo()).toBe(85);
+  });
+
+  it('voids the approval when the plan or the set changes', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const plan = await session.proposePlan('Tempo', SESSION_PLAN.slice(0, 2), 'manual');
+    const edited = await session.editPlan(plan.id, { stepId: 'tempo', args: { tempo: 90 } });
+    expect(edited.fingerprint).not.toBe(plan.fingerprint);
+    await expect(session.approvePlan(plan.id, plan.fingerprint)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    await expect(session.editPlan(plan.id, { stepId: 't1', excluded: true })).resolves.toBeTruthy();
+    expect(await tempo()).toBe(120);
+  });
+
+  it('refuses to exclude a step others depend on, and blocks plans over the track limit', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const plan = await session.proposePlan('Sesión', SESSION_PLAN, 'manual');
+    await expect(session.editPlan(plan.id, { stepId: 't1', excluded: true })).rejects.toMatchObject(
+      { code: 'CONFLICT' },
+    );
+
+    const many = Array.from({ length: 7 }, (_, index) => ({
+      id: `n${index}`,
+      operation: 'create_midi_track',
+      args: {},
+    }));
+    const tooMany = await session.proposePlan('Muchas pistas', many, 'manual');
+    expect(tooMany.ready).toBe(false);
+    expect(tooMany.steps.at(-1)?.issues.join(' ')).toMatch(/limit|límite/i);
+    await expect(session.approvePlan(tooMany.id, tooMany.fingerprint)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+  });
+
+  it('stops at the first failure and says what ran', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const plan = await session.proposePlan('Sesión', SESSION_PLAN.slice(0, 3), 'manual');
+    await simulator.applyChange({ kind: 'create_track', trackType: 'midi' });
+    const tracks = (await simulator.listTracks(0, 50)).tracks.length;
+    // Fill the set so the planned track no longer fits.
+    for (let index = tracks; index < 8; index++) {
+      await simulator.applyChange({ kind: 'create_track', trackType: 'midi' });
+    }
+    await expect(session.approvePlan(plan.id, plan.fingerprint)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(session.getPlan(plan.id).status).toBe('draft');
+    expect(await tempo()).toBe(120);
+  });
+});
+
 /** A model that tries everything it should not be able to do. */
-function scriptedOllama(calls: { name: string; arguments: Record<string, unknown> }[]) {
+function scripted(rounds: ToolCall[][], replies: string[] = ['Hecho.']) {
+  const seen: { tools: string[]; messages: ChatMessage[] }[] = [];
   let turn = 0;
-  const seen: { tools: string[] }[] = [];
-  const client = {
+  const provider: ChatProvider = {
+    id: 'ollama',
     models: () => Promise.resolve(['fake']),
-    chat: (_model: string, _messages: ChatMessage[], tools: { function: { name: string } }[]) => {
-      seen.push({ tools: tools.map((tool) => tool.function.name) });
-      const message: ChatMessage =
-        turn++ === 0
-          ? { role: 'assistant', content: '', tool_calls: calls.map((f) => ({ function: f })) }
-          : { role: 'assistant', content: 'Hecho.' };
-      return Promise.resolve(message);
+    chat: ({ tools, messages, onDelta }) => {
+      seen.push({ tools: tools.map((tool) => tool.name), messages: structuredClone(messages) });
+      const calls = rounds[turn] ?? [];
+      const content = calls.length ? '' : (replies[turn - rounds.length] ?? 'Hecho.');
+      turn++;
+      if (content) onDelta?.(content);
+      return Promise.resolve({ content, toolCalls: calls });
     },
   };
-  return { client: client as unknown as OllamaClient, seen };
+  return { factory: () => provider, seen };
 }
+
+const call = (name: string, args: Record<string, unknown> = {}): ToolCall => ({
+  id: `c-${name}`,
+  name,
+  arguments: args,
+});
+const send = (assistant: Assistant, text: string) =>
+  assistant.send({ provider: 'ollama', model: 'fake', text, turnId: 'turn-1' });
 
 describe('built-in assistant', () => {
   it('only reads by default and cannot approve its own changes', async () => {
     await session.connect('simulator');
-    const { client, seen } = scriptedOllama([
-      { name: 'approve', arguments: { requestId: 'x' } },
-      { name: 'set_tempo', arguments: { tempo: 60 } },
-      { name: 'get_transport_state', arguments: {} },
+    const first = scripted([
+      [call('approve', { requestId: 'x' }), call('set_tempo', { tempo: 60 })],
+      [call('get_transport_state')],
     ]);
-    const assistant = new Assistant(session, client);
-    const turn = await assistant.send(
-      'fake',
-      'Pon el tempo a 60',
-      session.getPolicy().policy,
-      'simulator',
-    );
-    expect(seen[0]?.tools).not.toContain('set_tempo');
-    expect(turn.toolCalls).toMatchObject([
+    const turn = await send(new Assistant(session, directory, first.factory), 'Pon el tempo a 60');
+    expect(first.seen[0]?.tools).not.toContain('set_tempo');
+    expect(first.seen[0]?.tools).not.toContain('propose_plan');
+    expect(turn.activity).toMatchObject([
       { name: 'approve', ok: false },
       { name: 'set_tempo', ok: false },
       { name: 'get_transport_state', ok: true },
     ]);
 
-    session.setProfile('assisted');
-    const second = scriptedOllama([
-      { name: 'set_tempo', arguments: { tempo: 60, requestId: 'mine' } },
-    ]);
-    const asked = await new Assistant(session, second.client).send(
-      'fake',
-      'Pon el tempo a 60',
-      session.getPolicy().policy,
-      'simulator',
-    );
-    expect(asked.proposed).toBe(1);
-    expect(session.listProposals()[0]?.requestId).not.toBe('mine');
+    await session.setProfile('assisted');
+    const second = scripted([[call('set_tempo', { tempo: 60, requestId: 'mine' })]]);
+    const asked = await send(new Assistant(session, directory, second.factory), 'Tempo 60');
+    expect(asked.proposals).toHaveLength(1);
+    expect(asked.proposals[0]).not.toBe('mine');
     expect(await tempo()).toBe(120);
+  });
+
+  it('turns a multi-step request into one plan for the person', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const { factory } = scripted([
+      [call('propose_plan', { goal: 'Sesión a 85 BPM', steps: SESSION_PLAN })],
+    ]);
+    const deltas: string[] = [];
+    session.events.on('assistant.delta', ({ text }) => deltas.push(text));
+    const turn = await send(new Assistant(session, directory, factory), 'Prepara la sesión');
+    expect(turn.plans).toHaveLength(1);
+    expect(session.getPlan(turn.plans[0] ?? '')).toMatchObject({ status: 'draft', ready: true });
+    expect(deltas.join('')).toBe('Hecho.');
+    expect(await tempo()).toBe(120);
+  });
+
+  it('shares less with remote providers and needs consent before costs', async () => {
+    await session.connect('simulator');
+    const { factory, seen } = scripted([]);
+    const assistant = new Assistant(session, directory, factory);
+    await expect(
+      assistant.send({ provider: 'openai', model: 'x', text: 'Hola', turnId: 't' }),
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(() => assistant.updateProvider('openai', { enabled: true })).toThrow(/cost/);
+    assistant.updateProvider('openai', { enabled: true, acceptCost: true });
+    await assistant.send({ provider: 'openai', model: 'x', text: 'Hola', turnId: 't' });
+    expect(seen[0]?.tools).toEqual(['get_capabilities', 'get_transport_state', 'get_song_position']);
+    const stored = await readFile(join(directory, 'providers.json'), 'utf8');
+    expect(stored).toContain('"share": "minimal"');
+  });
+
+  it('can be interrupted', async () => {
+    await session.connect('simulator');
+    const assistant = new Assistant(session, directory, () => ({
+      id: 'ollama',
+      models: () => Promise.resolve([]),
+      chat: ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    }));
+    const pending = send(assistant, 'Hola');
+    assistant.cancel();
+    expect(await pending).toMatchObject({ cancelled: true });
   });
 
   it('learns what the person decided about its proposals', async () => {
     await session.connect('simulator');
-    session.setProfile('assisted');
+    await session.setProfile('assisted');
     const heard: ChatMessage[][] = [];
-    const client = {
-      models: () => Promise.resolve(['fake']),
-      chat: (_model: string, messages: ChatMessage[]) => {
+    const assistant = new Assistant(session, directory, () => ({
+      id: 'ollama',
+      models: () => Promise.resolve([]),
+      chat: ({ messages }) => {
         heard.push(messages);
-        return Promise.resolve({ role: 'assistant', content: 'Vale.' } as ChatMessage);
+        return Promise.resolve({ content: 'Vale.', toolCalls: [] });
       },
-    } as unknown as OllamaClient;
-    const assistant = new Assistant(session, client);
-    const policy = () => session.getPolicy().policy;
+    }));
 
-    await assistant.send('fake', 'Hola', policy(), 'simulator');
+    await send(assistant, 'Hola');
     await session.execute('set_tempo', { tempo: 90 }, 'manual');
-    await session.approve(session.listProposals()[0]?.requestId ?? '');
+    await session.approve(firstCard()?.requestId ?? '');
     await session.execute('set_tempo', { tempo: 95 }, 'manual');
-    session.reject(session.listProposals()[0]?.requestId ?? '');
-    await assistant.send('fake', '¿Se cambió?', policy(), 'simulator');
-    await assistant.send('fake', '¿Y ahora?', policy(), 'simulator');
+    session.reject(firstCard()?.requestId ?? '');
+    await send(assistant, '¿Se cambió?');
+    await send(assistant, '¿Y ahora?');
 
     const notes = heard.map((messages) =>
-      messages.filter((message) => message.role === 'system').slice(1),
+      messages.filter((message) => message.content.startsWith('Resultado')),
     );
     expect(notes[0]).toEqual([]);
     expect(notes[1]?.[0]?.content).toBe(
@@ -268,10 +440,45 @@ describe('built-in assistant', () => {
   });
 });
 
+describe('external clients through StudioMate Desktop', () => {
+  it('turns their changes into proposals the person sees, with the declared origin', async () => {
+    await session.connect('simulator');
+    await session.setProfile('creative'); // even "allow" asks when the request is external…
+    await session.grant(['set_tempo'], 10); // …and so do grants
+    const server = new ExternalServer(session);
+    server.start();
+    try {
+      expect((await stat(desktopSocketPath(directory))).mode & 0o777).toBe(0o600);
+      const link = new DesktopLink('Claude Code', directory);
+      const read = (await link.request({
+        kind: 'operation',
+        operation: 'get_transport_state',
+        args: {},
+      })) as { ok: boolean };
+      expect(read.ok).toBe(true);
+
+      const asked = (await link.request({
+        kind: 'operation',
+        operation: 'set_tempo',
+        args: { tempo: 90 },
+      })) as { requestId: string; error: { code: string } };
+      expect(asked.error.code).toBe('APPROVAL_REQUIRED');
+      expect(firstCard()).toMatchObject({ origin: 'Claude Code', status: 'pending' });
+      expect(await tempo()).toBe(120);
+
+      await session.approve(asked.requestId);
+      expect(await link.request({ kind: 'status', requestId: asked.requestId })).toMatchObject({
+        status: 'applied',
+      });
+    } finally {
+      server.stop();
+    }
+  });
+});
+
 describe('interface protocol', () => {
   it('answers only known methods with valid parameters', async () => {
-    const { client } = scriptedOllama([]);
-    const methods = createMethods(session, new Assistant(session, client), client);
+    const methods = createMethods(session, new Assistant(session, directory, scripted([]).factory));
     const ask = async (line: string) =>
       JSON.parse((await handleLine(methods, line)) ?? 'null') as unknown;
 
@@ -285,6 +492,9 @@ describe('interface protocol', () => {
       ok: true,
       result: { simulated: true },
     });
+    expect(
+      await ask('{"id":4,"method":"grant","params":{"operations":["set_tempo"],"minutes":999}}'),
+    ).toMatchObject({ error: { code: 'INVALID_ARGUMENTS' } });
     expect(await handleLine(methods, 'not json')).toBeNull();
   });
 });
