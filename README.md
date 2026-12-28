@@ -32,7 +32,13 @@ corepack pnpm run desktop:build   # .app y .dmg para este Mac
 
 La app compilada queda en `apps/desktop/src-tauri/target/release/bundle/`. Instalación para otra
 persona: [guía](docs/distribution/DESKTOP_INSTALL.md). Autorización de cambios:
-[cómo funciona](docs/security/AUTHORIZATION.md).
+[cómo funciona](docs/security/AUTHORIZATION.md). Qué hace cada operación y dónde está probada:
+[matriz de capacidades](docs/roadmap/CAPABILITY_MATRIX.md). Diseño: [rediseño](docs/design/REDESIGN.md).
+
+Vista previa de la interfaz sin Live ni Tauri (solo en desarrollo):
+`cd apps/desktop && node_modules/.bin/vite` y abre `http://127.0.0.1:1420/?preview=plan` (estados:
+`first-open`, `disconnected`, `connected`, `conversation`, `pending`, `plan`, `approved`,
+`conflict`, `settings`, `permissions`, `compact`). La compilación de producción no la incluye.
 
 ## Elegir adaptador
 

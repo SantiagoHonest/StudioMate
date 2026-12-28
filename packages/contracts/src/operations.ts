@@ -373,11 +373,12 @@ export const OPERATIONS = {
     category: 'instruments',
     title: 'Load instrument',
     description:
-      'Loads an instrument or preset (path from search_library) onto a MIDI track that has no instrument yet. Never replaces one. Requires transport stopped.',
+      'Loads a native Live instrument or preset (path from search_library) onto a MIDI track that has no instrument yet. Never replaces one; never loads external plugins. Requires transport stopped.',
     input: z.strictObject({
       requestId,
       trackId,
-      category: z.enum(['instruments', 'sounds', 'drums', 'plugins']),
+      // Native Live content only: external plugins (VST/AU) are never loaded.
+      category: z.enum(['instruments', 'sounds', 'drums']),
       path: browserPath,
       itemName: name.describe('Item name as search_library returned it'),
     }),
@@ -402,11 +403,11 @@ export const OPERATIONS = {
     category: 'effects',
     title: 'Insert effect',
     description:
-      'Adds an effect (path from search_library) at the end of a track device chain. Requires transport stopped.',
+      'Adds a native Live effect (path from search_library) at the end of a track device chain. Never loads external plugins. Requires transport stopped.',
     input: z.strictObject({
       requestId,
       trackId,
-      category: z.enum(['audio_effects', 'midi_effects', 'plugins']),
+      category: z.enum(['audio_effects', 'midi_effects']),
       path: browserPath,
       itemName: name.describe('Item name as search_library returned it'),
     }),

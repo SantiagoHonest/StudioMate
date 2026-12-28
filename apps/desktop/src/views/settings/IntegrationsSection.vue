@@ -28,9 +28,15 @@ onMounted(async () => {
       <li>{{ t('integrations.rule3') }}</li>
     </ul>
     <p class="small muted">{{ t('integrations.generated') }}</p>
+    <p class="small muted">{{ t('integrations.needsApp') }}</p>
 
     <details v-for="client in connections?.clients ?? []" :key="client.id" class="client">
-      <summary>{{ client.name }}</summary>
+      <summary>
+        {{ client.name }}
+        <span class="pill" :class="client.verified ? 'ok' : 'attention'">
+          {{ client.verified ? t('integrations.verified') : t('integrations.unverified') }}
+        </span>
+      </summary>
       <p class="small">{{ t('integrations.file', { file: client.file }) }}</p>
       <pre><code>{{ client.snippet }}</code></pre>
       <div class="row">

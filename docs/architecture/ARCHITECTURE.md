@@ -3,19 +3,21 @@
 ## Vista general
 
 ```
-Cliente MCP (Claude, Codex, …) ──stdio──► mcp-server ─┐      (solo lectura en Live real)
-Persona / script ─────────────────────► cli ──────────┤
-StudioMate Desktop (Vue) ─► Tauri (Rust) ─stdio─► desktop-host ─┤  (política, propuestas,
-                                                      │         emparejamiento, chat Ollama)
+Cliente MCP (Claude, Codex, …) ──stdio──► mcp-server ──socket Unix (desktop.sock)──┐
+Persona / script ─────────────────────► cli ──────────┐                            │
+StudioMate Desktop (Vue) ─► Tauri (Rust, llavero) ─stdio─► desktop-host ◄─────────────┘
+                                                      │   (política y autorizaciones, propuestas,
+                                                      │    planes, emparejamiento, chat)
                                                       ▼
-                                              core (Executor + policy)
+                                              core (Executor + policy + plans + write specs)
                                                       │ AbletonAdapter
                                    ┌──────────────────┴───────────────┐
                               simulator          ableton ──socket Unix──► StudioMateProbe (en Live)
 ```
 
-Con clientes externos, el razonamiento ocurre en el cliente. El chat interno razona con un modelo
-local de Ollama. En ambos casos, StudioMate solo ejecuta operaciones tipadas.
+Con clientes externos, el razonamiento ocurre en el cliente. El chat interno razona con el proveedor
+elegido (Ollama local por defecto; OpenAI, Anthropic o compatible solo si se activan). En todos los
+casos, StudioMate solo ejecuta operaciones tipadas y la misma política decide.
 
 ## Módulos
 
@@ -27,8 +29,8 @@ local de Ollama. En ambos casos, StudioMate solo ejecuta operaciones tipadas.
 | `ableton` | Adaptador real (solo lectura), Remote Script en Python, instalador | contracts, zod |
 | `mcp-server` | Traduce operaciones a herramientas MCP por stdio | core, simulator, SDK |
 | `cli` | Operaciones y workflows declarativos sin IA | core, simulator |
-| `desktop-host` | Proceso de confianza de la app: sesión, política, propuestas en memoria, emparejamiento, historial, chat con Ollama, ejemplos MCP | core, ableton, simulator, mcp-server |
-| `apps/desktop` | Interfaz Vue 3 + Pinia y envoltorio Tauri. Solo muestra y pregunta | desktop-host (por stdio) |
+| `desktop-host` | Proceso de confianza: sesión, política y autorizaciones temporales, tarjetas de propuesta, planes, comprobación del resultado, emparejamiento, historial, servicio del script, socket para clientes MCP, proveedores de chat (un único `fetch` en `provider-http.ts`) | core, ableton, simulator, contracts |
+| `apps/desktop` | Interfaz Vue 3 + Pinia centrada en el chat; Tauri guarda las claves en el llavero y las inyecta en el proceso de confianza (nunca pasan por la interfaz) y recuerda la ventana | desktop-host (por stdio) |
 
 Aplazados hasta que haya una necesidad real: perfiles, catálogo de sonidos, workflows musicales
 propios (hoy basta el JSON de la CLI), integraciones y diagnóstico (lo cubren `get_studio_state` y
@@ -37,8 +39,15 @@ del adaptador.
 
 ## Flujo de una escritura
 
-operación conocida → permiso → esquema → `requestId` duplicado → límite por minuto → cola serie →
-(confirmación si es destructiva) → adaptador con timeout/cancelación → registro.
+operación conocida → permiso (política + autorización temporal, nunca para origen externo) →
+esquema → pistas protegidas → `requestId` duplicado → límite por minuto → comprobación previa del
+`WRITE_SPECS` (hueco libre, pista MIDI, sin instrumento…) → vista previa antes/después → propuesta o
+aplicación → `adapter.applyChange` con timeout/cancelación → `changes.py` en Live → relectura del
+resultado (`verify.ts`) → registro.
+
+Cada operación de cambio se describe una vez en `core/src/write-specs.ts` (comprobación, vista
+previa y cambio genérico) y el script la ejecuta en `changes.py`. Un plan (`core/src/plans.ts`) es
+una lista de esos pasos con referencias entre ellos, validada y aprobada por huella.
 
 ## Decisiones
 
@@ -58,7 +67,11 @@ operación conocida → permiso → esquema → `requestId` duplicado → límit
 | D12 | CLI y MCP en `read-only` con Live real; cambios solo desde Desktop emparejado | Defensa en profundidad; el token de transporte no autoriza cambios | Un cliente externo no puede proponer cambios todavía |
 | D13 | Un proceso de confianza en TypeScript tras Tauri, en vez de reescribir el núcleo en Rust | Una sola política para todos los clientes | Binario de ~114 MB con Node embebido |
 | D14 | Emparejamiento por sesión de Live con código en la barra de estado; clave solo en memoria | Sin secretos en disco legibles por un agente | Hay que emparejar al abrir Live ([detalle](../security/AUTHORIZATION.md)) |
-| D15 | Real Live como máximo «preguntar» en esta fase | El permiso de un archivo editable no puede habilitar cambios solos | Sin autonomía real todavía |
+| D15 | Real Live como máximo «preguntar» salvo autorización temporal en memoria, solo para operaciones verificadas | El permiso de un archivo editable no puede habilitar cambios solos | La autonomía se pierde al cerrar la app |
+| D16 | Clientes MCP → Desktop por socket Unix local en vez de dar la clave al MCP | Un agente con terminal nunca tiene la clave; Desktop aplica la política y pregunta | Desktop debe estar abierto |
+| D17 | Proveedores con `fetch` propio, sin SDK de los fabricantes | Un único punto de red auditable con lista de destinos y sin redirecciones | Mantener el formato de cada API |
+| D18 | Llavero vía FFI de Security.framework en Rust (`core-foundation`, ya en el lockfile) | Sin dependencias nuevas; las claves no tocan disco ni la interfaz | Solo macOS |
+| D19 | Interfaz centrada en el chat con tarjetas de aprobación en línea | La aprobación ocurre donde está el contexto; ver [rediseño](../design/REDESIGN.md) | — |
 
 ## Puente con Live (lectura validada en Live 12.4.17 Lite)
 
@@ -67,8 +80,9 @@ operación conocida → permiso → esquema → `requestId` duplicado → límit
 - **Transporte:** socket Unix en `~/Library/Application Support/StudioMate/run` (directorio
   `0700`, socket `0600`), JSON por líneas, versión de protocolo, token aleatorio de 256 bits, ids
   sin repetición, petición ≤ 4 kB, respuesta ≤ 512 kB, ≤ 4 clientes, cierre por inactividad.
-- **Capas:** `bridge.py` (transporte, sin música), `reader.py` (solo lecturas) y `writer.py`
-  (opcional: emparejamiento y tres cambios firmados). Cada respuesta
+- **Capas:** `bridge.py` (transporte, sin música), `reader.py` (solo lecturas), `writer.py`
+  (opcional: emparejamiento y verificación de firma) y `changes.py` (opcional: lista cerrada de
+  tipos de cambio). Cada respuesta
   lleva el tiempo que ocupó el hilo principal (`elapsedMs`).
 - **Cliente:** conexión persistente, reconecta en la siguiente petición, valida toda respuesta.
 - **Sin TCP.** En Windows no hay alternativa implementada (el Python de Live no ofrece allí

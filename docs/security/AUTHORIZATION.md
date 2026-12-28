@@ -1,8 +1,8 @@
 # Autorización de cambios en Live
 
-Estado: **implementado; emparejamiento y cambios aprobados probados en Ableton Live 12 Lite**.
-Bloqueo y revocación, solo con el simulador y el Live falso. El script
-instalado en Ableton sigue siendo el de solo lectura.
+Estado: **implementado; emparejamiento y cambios aprobados probados en Ableton Live 12 Lite** con
+el script 0.2.0. Autorizaciones temporales, planes, bloqueo y revocación: probados con el simulador
+y el Live falso.
 
 ## Objetivo
 
@@ -13,10 +13,10 @@ persona, sin depender del proveedor de IA y sin que un cliente de IA pueda salta
 
 | Pieza | Qué hace | Dónde |
 | --- | --- | --- |
-| Remote Script | Comprueba firma, sesión, caducidad, id único y estado previo antes de cada cambio | `writer.py` |
-| Proceso de confianza | Política, propuestas, emparejamiento y clave en memoria | `packages/desktop-host` |
+| Remote Script | Comprueba firma, sesión, caducidad, id único y estado previo antes de cada cambio; aplica solo los tipos de cambio de su lista | `writer.py`, `changes.py` |
+| Proceso de confianza | Política, autorizaciones temporales, propuestas, planes, emparejamiento y clave en memoria | `packages/desktop-host` |
 | Interfaz | Muestra y pregunta; no decide nada | `apps/desktop` |
-| CLI y MCP | Leen Live real; no pueden enviar cambios | `packages/cli`, `packages/mcp-server` |
+| CLI y MCP | Leen Live real. En modo `desktop` envían peticiones que Desktop convierte en propuestas; nunca tienen la clave | `packages/cli`, `packages/mcp-server` |
 
 ## Flujo
 
@@ -82,6 +82,31 @@ traerlo.
 | 7. Bloqueo inmediato | Hecho: botón siempre visible; cualquier proceso puede pedir `lock` |
 | 8. Independiente del proveedor de IA | Hecho: la regla vive en el núcleo y en el script |
 
+## Reglas y autorizaciones temporales
+
+| Regla | Live real | Simulador |
+| --- | --- | --- |
+| Bloquear | ✔ | ✔ |
+| Preguntar | ✔ (por defecto) | ✔ |
+| Permitir durante esta sesión / un tiempo | Solo operaciones verificadas en Live (`LIVE_AUTO_ELIGIBLE`), como autorización temporal de hasta 4 h | ✔ |
+| Permitir siempre | Nunca | ✔ |
+
+- Una autorización temporal vive **solo en memoria** del proceso de confianza: no se escribe en
+  `desktop-policy.json`, caduca sola y desaparece al bloquear, desconectar o cerrar la app. Editar
+  el archivo de política no concede autonomía.
+- Las autorizaciones **nunca** se aplican a peticiones de clientes externos: esas siempre se
+  preguntan.
+- Una operación nueva empieza bloqueada en Live real hasta que se verifica allí.
+- Bloquear escritura revoca de inmediato propuestas, planes pendientes y autorizaciones, y hace que
+  Live olvide la clave.
+
+## Planes
+
+Un plan es una lista de pasos tipados validada por el núcleo. Se aprueba una vez, con su huella:
+editar un paso, excluirlo o volver a validar cambia la huella y anula la aprobación. Se ejecuta en
+orden, se detiene en el primer fallo, muestra qué pasos se aplicaron y **no deshace nada por su
+cuenta** (cada paso puede deshacerse en Live con ⌘Z).
+
 ## Separación entre la app y los clientes de IA
 
 - Los clientes externos (Claude Code, Claude Desktop, Codex) usan el servidor MCP. Este no tiene la
@@ -89,8 +114,12 @@ traerlo.
 - El chat interno se ejecuta dentro del proceso de confianza, pero el modelo solo ve una lista de
   herramientas. No hay herramienta para aprobar, cambiar permisos ni emparejar. Las herramientas de
   cambio solo aparecen si la política no las bloquea, y siempre generan propuestas.
-- El proceso de confianza solo habla con la app que lo arrancó, por su entrada y salida estándar.
-  No abre ningún puerto ni socket.
+- El proceso de confianza habla con la app por su entrada y salida estándar. Para los clientes MCP
+  abre un único socket Unix local (`run/desktop.sock`, `0600` en un directorio `0700`, máximo 4
+  clientes, líneas limitadas). Por él solo llegan operaciones, planes y consultas de estado:
+  ninguna puede aprobar, cambiar permisos ni emparejar. Sin TCP ni puertos.
+- El modelo no puede aprobar: las tarjetas de aprobación se construyen solo con objetos validados
+  por el núcleo, y el texto del modelo se muestra como texto (nunca como botones).
 
 ## Riesgos residuales
 
@@ -117,11 +146,23 @@ agente en sandbox.
   En Claude Code, mantén el sandbox activo y añade esas rutas a sus listas de denegación.
 - No concedas a ningún agente Accesibilidad ni Grabación de pantalla.
 
+## Emparejamiento persistente
+
+Investigado en la fase 04 y **descartado por ahora**: se mantiene un emparejamiento por sesión de
+Live.
+
+| Opción | Problema |
+| --- | --- |
+| Clave en el llavero, leída desde el script | El Python de Live no tiene acceso nativo al llavero; usar `security` exigiría lanzar procesos desde Live y el llavero mostraría avisos de acceso en nombre de Ableton |
+| Clave en un archivo `0600` | Legible por cualquier agente con terminal del mismo usuario: anula la separación |
+| Clave derivada de algo estable del set o del equipo | Cualquiera que lo lea puede derivarla |
+
+Emparejar cuesta un gesto por sesión de Live y protege frente a agentes con terminal. Se revisará si
+Ableton ofrece almacenamiento seguro a los scripts.
+
 ## Siguientes pasos
 
-1. Probar en Ableton los pasos A–D (ver `docs/testing/WRITE_VALIDATION.md`).
-2. Emparejamiento persistente entre sesiones de Live: requiere guardar la clave en el llavero desde
-   el script, que no tiene acceso nativo. Por investigar.
-3. Pasar de «preguntar» a «automático» en Live real cuando la persona lo elija. Requiere firmar la
-   política con una clave del llavero de la app.
-4. Aprobación de planes en bloque, con un paso de deshacer por paso.
+1. Pruebas físicas de bloqueo, conflicto, ⌘Z, límite y reconexión (ver
+   [estado actual](../roadmap/CURRENT_STATUS.md)).
+2. Instalar el script 0.3.0 (con autorización) y verificar en Live las operaciones nuevas antes de
+   hacerlas elegibles para autorización temporal.

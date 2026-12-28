@@ -40,6 +40,14 @@ import { PolicyStore } from './policy-store.js';
 import { ScriptService } from './script-service.js';
 import { verifyResult } from './verify.js';
 
+/**
+ * Locking already took effect here (proposals revoked, policy locked). If Live did not confirm
+ * (closed, or not responding), its key dies with the Live session anyway; say so in the log.
+ */
+function reportUnconfirmedLock(error: unknown): void {
+  const reason = error instanceof Error ? error.message : 'no answer';
+  process.stderr.write(`Live did not confirm the write lock: ${reason}\n`);
+}
 export type Target = 'simulator' | 'ableton';
 export type Origin = HistoryEntry['origin'];
 
@@ -149,7 +157,7 @@ export class StudioSession {
     this.connection = null;
     this.revokeAll('system');
     if (connection?.live) {
-      await connection.live.lockWrites(timeout()).catch(() => undefined); // Live may be closed
+      await connection.live.lockWrites(timeout()).catch(reportUnconfirmedLock);
       connection.live.close();
     }
   }
@@ -336,7 +344,7 @@ export class StudioSession {
     this.updatePolicy({ ...this.policy, writesLocked: true });
     this.revokeAll('manual');
     const live = this.connection?.live;
-    if (live) await live.lockWrites(timeout()).catch(() => undefined);
+    if (live) await live.lockWrites(timeout()).catch(reportUnconfirmedLock);
     this.history.add({ origin: 'manual', target: this.kind(), operation: 'lock', outcome: 'ok' });
     return this.getPolicy();
   }

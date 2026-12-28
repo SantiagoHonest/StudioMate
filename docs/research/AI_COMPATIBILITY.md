@@ -14,6 +14,24 @@ Consulta: 2026-12-27.
 | Claude Code | Sí | No | No |
 | Claude Desktop | Sí | No | No |
 | Codex (no instalado) | Sí | No | No |
+| OpenAI / Anthropic / compatible en el chat interno | Sí (API públicas) | Con proveedor falso (streaming, herramientas, cancelación) | **No**: llamadas de pago sin autorización |
+
+### Clientes MCP en modo Desktop (fase 04)
+
+La app genera una configuración por cliente (Ajustes › Integraciones MCP) que arranca el servidor
+con `--adapter desktop --client <nombre>`. Así el cliente lee Live y sus peticiones de cambio
+llegan a StudioMate Desktop como propuestas con su origen; nunca reciben la clave de escritura.
+Cada configuración se marca **«Generada, sin verificar»** hasta que alguien la pruebe en ese
+cliente. StudioMate no edita los archivos de configuración de otras apps.
+
+### Proveedores del chat interno
+
+| Proveedor | Por defecto | Comparte | Notas |
+| --- | --- | --- | --- |
+| Ollama (`127.0.0.1:11434`) | Activo | Todo (no sale del equipo) | Streaming NDJSON |
+| OpenAI | Desactivado | Nivel elegido: mínimo / nombres / completo | Activarlo exige aceptar el coste; clave en el llavero |
+| Anthropic | Desactivado | Igual | Messages API, versión `2023-06-01` |
+| Compatible con OpenAI | Desactivado | Igual | URL `https` (o `http` solo en `localhost`), guardada en el llavero |
 
 ## Resultados con modelos locales
 

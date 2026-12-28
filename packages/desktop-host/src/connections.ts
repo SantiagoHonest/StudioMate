@@ -8,36 +8,47 @@ export interface McpLaunch {
 
 /**
  * How an external client starts StudioMate's MCP server. Packaged: this same binary with
- * --mcp. Development: Node and the built server in the repository.
+ * --mcp. Development: Node and the built server in the repository. In "desktop" mode the
+ * server reads Live and sends change requests to StudioMate Desktop, named after the client.
  */
-export function mcpLaunch(adapter: 'ableton' | 'simulator'): McpLaunch {
-  if (isSea()) return { command: process.execPath, args: ['--mcp', '--adapter', adapter] };
+export function mcpLaunch(
+  adapter: 'ableton' | 'simulator' | 'desktop',
+  client?: string,
+): McpLaunch {
+  const options = ['--adapter', adapter, ...(client ? ['--client', client] : [])];
+  if (isSea()) return { command: process.execPath, args: ['--mcp', ...options] };
   const server = fileURLToPath(new URL('../../mcp-server/dist/main.js', import.meta.url));
-  return { command: process.execPath, args: [server, '--adapter', adapter] };
+  return { command: process.execPath, args: [server, ...options] };
 }
+
+const serverFor = (client: string) => {
+  const { command, args } = mcpLaunch('desktop', client);
+  return { studiomate: { command, args } };
+};
 
 const toml = (value: string): string => JSON.stringify(value);
 
 /** Examples to copy. StudioMate never edits another application's configuration. */
 export function clientExamples() {
-  const live = mcpLaunch('ableton');
-  const server = { studiomate: { command: live.command, args: live.args } };
+  const codex = mcpLaunch('desktop', 'Codex');
   return {
-    launch: live,
+    launch: mcpLaunch('desktop'),
     clients: [
       {
         id: 'claude-code',
         name: 'Claude Code',
         file: '.mcp.json (en la carpeta del proyecto)',
-        snippet: JSON.stringify({ mcpServers: server }, null, 2),
+        snippet: JSON.stringify({ mcpServers: serverFor('Claude Code') }, null, 2),
         check: 'claude mcp list',
+        verified: false,
       },
       {
         id: 'claude-desktop',
         name: 'Claude Desktop',
         file: '~/Library/Application Support/Claude/claude_desktop_config.json',
-        snippet: JSON.stringify({ mcpServers: server }, null, 2),
+        snippet: JSON.stringify({ mcpServers: serverFor('Claude Desktop') }, null, 2),
         check: 'Reinicia Claude Desktop y busca «studiomate» en las herramientas',
+        verified: false,
       },
       {
         id: 'codex',
@@ -45,13 +56,14 @@ export function clientExamples() {
         file: '~/.codex/config.toml',
         snippet: [
           '[mcp_servers.studiomate]',
-          `command = ${toml(live.command)}`,
-          `args = [${live.args.map(toml).join(', ')}]`,
+          `command = ${toml(codex.command)}`,
+          `args = [${codex.args.map(toml).join(', ')}]`,
         ].join('\n'),
         check: 'codex mcp list',
+        verified: false,
       },
     ],
     // What these clients can do with StudioMate today.
-    access: 'read-only on real Live; changes only from StudioMate Desktop after approval',
+    access: 'read Live; change requests wait for approval in StudioMate Desktop',
   };
 }

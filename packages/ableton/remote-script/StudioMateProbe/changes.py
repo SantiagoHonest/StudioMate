@@ -27,7 +27,8 @@ MAX_PATH = 8
 TRACK_LIMITS = {"Lite": 8, "Intro": 16}
 SCENE_LIMITS = {"Lite": 16, "Intro": 16}
 DB_RANGE = (-70.0, 6.0)
-LOADABLE_CATEGORIES = ("instruments", "sounds", "drums", "plugins", "audio_effects", "midi_effects")
+# Native Live content only: external plugins are never loaded.
+LOADABLE_CATEGORIES = ("instruments", "sounds", "drums", "audio_effects", "midi_effects")
 # Changes that restructure the set or load devices wait until Live is stopped.
 NEEDS_STOPPED = ("set_tempo", "create_track", "create_scene", "duplicate_scene", "load_device")
 

@@ -27,15 +27,17 @@ No hace falta Node, pnpm ni Rust: la app lleva su propio proceso (Node empaqueta
    Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente** junto al aviso de StudioMate.
    No desactives Gatekeeper ni otras protecciones. (Es el procedimiento de Apple para apps sin
    notarizar; sin comprobar todavía en otro Mac.)
-3. En StudioMate, pestaña **Estudio → Diagnóstico**, pulsa **Instalar (solo lectura)**. Copia el
-   Remote Script en `~/Music/Ableton/User Library/Remote Scripts/StudioMateProbe` y crea un token
-   privado en `~/Library/Application Support/StudioMate`.
+3. Al abrir StudioMate, la guía inicial (6 pasos, se puede retomar desde Ajustes) lleva a
+   **Ajustes › Ableton Live**. Ahí la app detecta Ableton y la User Library y ofrece **Instalar solo
+   lectura** o **Instalar con cambios…** (pide confirmación). Copia el Remote Script en
+   `~/Music/Ableton/User Library/Remote Scripts/StudioMateProbe` y crea un token privado en
+   `~/Library/Application Support/StudioMate`. Si hay una versión nueva, lo indica; actualizar es
+   reinstalar con confirmación.
 4. Reinicia Live. En **Ajustes → Tempo y MIDI**, elige `StudioMateProbe` en una fila **libre** de
    Control Surface, con Entrada y Salida en **Ninguno**. No sustituyas el script de tu controlador.
 5. En StudioMate elige **Ableton Live**. Deberías ver el tempo y las pistas.
 
-Desde la app, el script se instala en modo **solo lectura**. El modo con escritura todavía no se
-distribuye.
+Con cambios, Live mostrará un código para emparejar en cada sesión; sin emparejar, nada cambia.
 
 ## Diagnóstico
 
@@ -43,17 +45,21 @@ distribuye.
 | --- | --- |
 | «Sin conexión» | Live abierto, script elegido en Control Surface y estado `installed` en Diagnóstico |
 | Estado `modified` | Alguien cambió los archivos del script: vuelve a instalar |
-| El chat no responde | Ollama abierto y un modelo elegido en Conexiones. Los controles manuales siguen funcionando |
-| Live no muestra el código al emparejar | Script de solo lectura: el emparejamiento no está disponible |
+| El chat no responde | Ollama abierto y un modelo elegido en Ajustes › IA. Ajustes › Diagnóstico avanzado muestra el detalle |
+| Live no muestra el código al emparejar | Script de solo lectura: instala «con cambios» |
+| Un cliente MCP dice «Open StudioMate Desktop» | La app está cerrada: las integraciones funcionan a través de ella |
 
 ## Restaurar y desinstalar
 
-- **Deshacer una desinstalación**: **Restaurar** vuelve a poner la copia más reciente de
-  `~/Library/Application Support/StudioMate/backups`, que es el script recién quitado.
+- **Deshacer una desinstalación**: **Restaurar** (Ajustes › Ableton Live) vuelve a poner la copia
+  más reciente de `~/Library/Application Support/StudioMate/backups`, que es el script recién
+  quitado.
 - **Desinstalar el script**: botón **Desinstalar**. El script pasa a `backups` y no se borra.
 - **Quitar todo**: desinstala el script, borra la app de Aplicaciones y elimina la carpeta
-  `~/Library/Application Support/StudioMate`. Contiene el token, las copias, el historial y los
-  permisos. Quita también StudioMateProbe de la fila de Control Surface en Live.
+  `~/Library/Application Support/StudioMate`. Contiene el token, las copias, el historial, los
+  permisos y los ajustes de IA. Borra las claves de IA desde Ajustes › IA (o en Acceso a Llaveros,
+  servicio `lab.sensorium.studiomate.ai`). Quita también StudioMateProbe de la fila de Control
+  Surface en Live.
 
 ## Qué no contiene el paquete
 

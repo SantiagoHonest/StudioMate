@@ -463,6 +463,9 @@
     "file": "Dónde va: {file}",
     "copy": "Copiar",
     "copied": "Copiado",
+    "verified": "Verificada",
+    "unverified": "Generada, sin verificar",
+    "needsApp": "Funcionan con StudioMate Desktop abierto; si está cerrado, el cliente recibe un aviso para abrirlo.",
     "check": "Comprobar con: {check}"
   },
   "controllers": {

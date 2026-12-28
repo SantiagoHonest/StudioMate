@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { OPERATIONS } from '@studiomate/contracts';
 import { describe, expect, it } from 'vitest';
 import { connect, fromRoot } from '../integration/helpers.js';
 
@@ -50,6 +51,25 @@ describe('forbidden capabilities', () => {
   ])('production code has no %s', async (_label, pattern) => {
     const offenders = (await productionSources()).filter(({ code }) => pattern.test(code));
     expect(offenders.map(({ file }) => file)).toEqual([]);
+  });
+
+  it('never loads external plugins, in the contract or in the Remote Script', async () => {
+    for (const operation of ['load_instrument', 'insert_effect'] as const) {
+      const parsed = OPERATIONS[operation].input.safeParse({
+        requestId: 'plugin-check-1',
+        trackId: 'live-1',
+        category: 'plugins',
+        path: ['Plugins', 'Any'],
+        itemName: 'Any',
+      });
+      expect(parsed.success).toBe(false);
+    }
+    const script = await readFile(
+      fromRoot('packages/ableton/remote-script/StudioMateProbe/changes.py'),
+      'utf8',
+    );
+    expect(script).toMatch(/LOADABLE_CATEGORIES = \([^)]*\)/);
+    expect(/LOADABLE_CATEGORIES = \([^)]*plugins/.test(script)).toBe(false);
   });
 
   it('reaches the network only from the chat, and only to the chosen providers', async () => {

@@ -23,6 +23,7 @@ Desarrollo: TypeScript (Apache-2.0), Vitest, ESLint, typescript-eslint (MIT), Pr
 | `@tauri-apps/api` | 2.13.0 | Apache-2.0/MIT | Llamada a la app nativa |
 | Crate `tauri` | 2.13.1 (380 crates en `Cargo.lock`) | Apache-2.0/MIT | App nativa, sin plugins |
 | Node.js (binario embebido) | 24.13.1 | MIT y otras (ver su `LICENSE`) | Ejecuta el proceso de confianza |
+| Crate `core-foundation` | 0.10.1 (directa desde la fase 04; ya estaba en `Cargo.lock` vía Tauri) | MIT/Apache-2.0 | Llavero de macOS (Security.framework por FFI). Sin crates nuevos |
 
 Desarrollo: `@tauri-apps/cli` 2.13.1, `vite` 8.4.4, `@vitejs/plugin-vue` 6.1.2, `vue-tsc` 3.4.3,
 `happy-dom` 21.0.4, `esbuild` 0.28.2 y `postject` 1.0.0-alpha.6 (empaquetado del binario).

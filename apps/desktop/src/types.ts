@@ -173,6 +173,8 @@ export interface ClientExample {
   file: string;
   snippet: string;
   check: string;
+  /** True only once someone ran it in that client; generated is not verified. */
+  verified: boolean;
 }
 
 export interface Connections {

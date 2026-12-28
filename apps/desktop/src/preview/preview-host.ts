@@ -74,9 +74,11 @@ class PreviewError extends Error {
   }
 }
 
-const SESSION_STEPS: [string, string, ChangePreview[]][] = [
+type SessionStep = [id: string, operation: string, preview: ChangePreview[]];
+
+const SESSION_STEPS: SessionStep[] = [
   ['tempo', 'set_tempo', [{ field: 'tempo', before: 97, after: 85 }]],
-  ...['Piano', 'Bajo', 'Pulso', 'Atmósfera'].flatMap((name, index) => [
+  ...['Piano', 'Bajo', 'Pulso', 'Atmósfera'].flatMap((name, index): SessionStep[] => [
     [`t${index + 1}`, 'create_midi_track', [{ field: 'trackName', before: null, after: name }]],
     [
       `t${index + 1}-clip`,
@@ -89,7 +91,7 @@ const SESSION_STEPS: [string, string, ChangePreview[]][] = [
     ],
   ]),
   ['arm', 'set_track_arm', [{ field: 'arm', before: false, after: true }]],
-] as const;
+];
 
 export function createPreviewHost(state: PreviewState): HostTransport {
   const listeners = new Set<(event: HostEvent) => void>();
@@ -273,7 +275,7 @@ export function createPreviewHost(state: PreviewState): HostTransport {
         dependsOn: [],
         excluded: false,
         rule: 'ask',
-        preview: [...preview],
+        preview,
         issues: [],
         status: 'pending',
       })),

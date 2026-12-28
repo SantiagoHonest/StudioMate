@@ -23,15 +23,19 @@ interfaz; Creativo solo vale en el simulador.
 | Amenaza | Control |
 | --- | --- |
 | Escritura no autorizada | Una sola política (`core/policy.ts`) para CLI, MCP y Desktop: automático, preguntar o bloquear; bloqueo general y pistas protegidas siempre ganan |
-| Escritura en Live real sin persona | Solo StudioMate Desktop, emparejado con un código que Live muestra; cambios firmados y aprobados uno a uno ([detalle](AUTHORIZATION.md)) |
+| Escritura en Live real sin persona | Solo StudioMate Desktop, emparejado con un código que Live muestra; cambios firmados y aprobados (uno a uno, o un plan por su huella). Autonomía solo como autorización temporal en memoria para operaciones verificadas ([detalle](AUTHORIZATION.md)) |
+| Cliente externo con terminal | Nunca recibe la clave: envía peticiones por `desktop.sock` (`0600`) y Desktop siempre pregunta; las autorizaciones temporales no le aplican |
+| Modelo que intenta aprobar | No hay herramienta para aprobar; las tarjetas salen solo de objetos del núcleo; Markdown sin HTML |
+| Material existente | Las notas solo se escriben en clips sin notas; las transformaciones van a una copia en un hueco libre; nunca se sustituye un instrumento; sin plugins externos (test) |
+| Claves de API | Llavero de macOS desde Rust; la interfaz nunca las recibe; `providers.json` sin secretos |
+| Red | Un único `fetch` (`provider-http.ts`) hacia Ollama local o los proveedores activados; sin redirecciones; el cuerpo de error no se muestra (test) |
 | Operación o argumento inesperado | Lista cerrada, esquemas estrictos, rangos y longitudes |
 | Reintento duplicado | `requestId` + huella de argumentos; resultados inciertos retenidos |
 | Modelo en bucle | Máx. 60 cambios/minuto, escrituras en serie |
 | Cuelgue del adaptador | Timeout de 5 s y cancelación del cliente |
 | Inyección vía nombres | Saneado y truncado; instrucción de tratarlos como datos |
 | Fuga por errores o logs | Errores internos genéricos; registro sin argumentos ni nombres |
-| Ejecución arbitraria | No existe shell ni evaluación; el MCP no recibe rutas; sin red salvo el socket Unix (test) |
-| Escritura en Live real | Rechazada en opciones, `Executor`, adaptador y script sin mutadores |
+| Ejecución arbitraria | No existe shell ni evaluación; el MCP no recibe rutas; sockets Unix solo en tres módulos (test) |
 | Otro proceso contra el puente | Permisos `0600`/`0700`, token, ids sin repetición, límites de tamaño y clientes |
 | Datos falsos desde el socket | Toda respuesta se valida con esquema; errores genéricos |
 
@@ -50,9 +54,11 @@ app) es preferible a `elicitation` de MCP, porque esta depende de que el cliente
 - Si un timeout libera la cola, el adaptador real podría seguir ejecutando (resolver en fase 03).
 - Un proceso del mismo usuario puede leer el token, hablar con el puente (solo lectura) o
   arrancar el servidor en `creative` contra el simulador.
-- **La aprobación de `assisted` no protege frente a un agente con acceso a shell** (p. ej. Claude
-  Code): podría editar el archivo de la propuesta. El terminal interactivo solo sube el listón.
-  Antes de escribir en Live real hará falta un canal fuera de su alcance (diálogo nativo de la app).
+- **La aprobación de `assisted` en la CLI no protege frente a un agente con acceso a shell**: por
+  eso con Live real solo aprueba StudioMate Desktop.
+- El llavero no protege por sí solo frente a un agente con terminal del mismo usuario (puede pedir
+  la clave al llavero, que preguntará). No dar a los agentes acceso a la terminal sin sandbox.
+- Un proveedor remoto activado recibe lo que permita el nivel de contexto elegido.
 - La app de Ableton ejecuta el script con todos los permisos del usuario.
 - El cliente MCP puede auto-aprobar herramientas: no contar con su confirmación.
 
