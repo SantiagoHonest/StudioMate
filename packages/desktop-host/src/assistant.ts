@@ -42,7 +42,7 @@ const TIMEOUT_TEXT =
 
 /** What each share level lets a model read. Higher levels include the lower ones. */
 const READS_BY_LEVEL: Record<ShareLevel, OperationName[]> = {
-  minimal: ['get_capabilities', 'get_transport_state', 'get_song_position', 'get_session_settings'],
+  minimal: ['get_capabilities', 'get_transport_state', 'get_song_position'],
   names: [
     'get_studio_state',
     'get_live_set',
@@ -51,6 +51,8 @@ const READS_BY_LEVEL: Record<ShareLevel, OperationName[]> = {
     'get_device_parameters',
     'browse_library',
     'search_library',
+    // Locator names are names in the set.
+    'get_session_settings',
   ],
   full: ['get_clip_notes'],
 };

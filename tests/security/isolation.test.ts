@@ -171,21 +171,21 @@ describe('forbidden capabilities', () => {
         file === 'changes_live.py'
           ? ['capture_midi', 'set_or_delete_cue', 'stop_all_clips', 'stop_playing']
           : file === 'changes.py'
-          ? [
-              'add_new_notes',
-              'create_audio_track',
-              'create_clip',
-              'create_midi_track',
-              'create_scene',
-              'duplicate_clip_to',
-              'duplicate_scene',
-              'fire',
-              'load_item',
-              'set_notes',
-              'start_playing',
-              'stop_playing',
-            ]
-          : [],
+            ? [
+                'add_new_notes',
+                'create_audio_track',
+                'create_clip',
+                'create_midi_track',
+                'create_scene',
+                'duplicate_clip_to',
+                'duplicate_scene',
+                'fire',
+                'load_item',
+                'set_notes',
+                'start_playing',
+                'stop_playing',
+              ]
+            : [],
       );
     }
     // Nothing deletes, undoes or removes material.

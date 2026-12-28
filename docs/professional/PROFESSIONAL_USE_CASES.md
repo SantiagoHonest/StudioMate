@@ -13,7 +13,7 @@ cubiertos. «Bloqueantes» son las capacidades no implementadas, parciales o exc
 | Id | Escenario | Pasos | Live | Impl. | Bloqueantes |
 | --- | --- | --- | --- | --- | --- |
 | P01 | Preparar una sesión de composición | 6 | 83 % | 100 % | — |
-| P02 | Organizar un proyecto grande | 6 | 17 % | 50 % | `tracks.group`, `tracks.reorder`, `session.locators` |
+| P02 | Organizar un proyecto grande | 6 | 17 % | 67 % | `tracks.group`, `tracks.reorder` |
 | P03 | Construir una progresión con voice leading | 6 | 67 % | 67 % | `midi.voice_leading`, `midi.inversions` |
 | P04 | Transformar un loop en varias escenas | 6 | 33 % | 67 % | `midi.variations`, `session.scene_props` |
 | P05 | Construir una variación rítmica | 5 | 40 % | 60 % | `midi.swing`, `midi.probability` |
@@ -21,19 +21,19 @@ cubiertos. «Bloqueantes» son las capacidades no implementadas, parciales o exc
 | P07 | Crear una cadena de efectos | 5 | 20 % | 80 % | `tracks.returns` |
 | P08 | Analizar bombo y bajo | 6 | 17 % | 33 % | `listen.track_capture`, `mix.spectral`, `tracks.buses_sidechain`, `mix.ab_matched` |
 | P09 | Comparación A/B | 5 | 0 % | 20 % | `auto.snapshots_ab`, `master.loudness`, `mix.ab_matched`, `inst.state_restore` |
-| P10 | Preparar una actuación en directo | 7 | 29 % | 29 % | `session.scene_props`, `session.global_quantization`, `perf.stop_all`, `perf.recovery`, `perf.hands_free` |
+| P10 | Preparar una actuación en directo | 7 | 29 % | 57 % | `session.scene_props`, `perf.recovery`, `perf.hands_free` |
 | P11 | Exportar stems | 3 | 33 % | 33 % | `master.stems`, `master.verify_files` |
 | P12 | Importar un proyecto de SynthMate | 6 | 50 % | 67 % | `int.synthmate_import`, `audio.import` |
 | P13 | Analizar una sesión mediante MusicLens | 4 | 0 % | 25 % | `arr.read_timeline`, `listen.process_tap`, `listen.musiclens` |
-| P14 | Resolver errores de routing | 6 | 33 % | 33 % | `tracks.routing`, `tracks.monitoring`, `tracks.routing`, `mix.meters` |
-| P15 | Optimizar recursos | 4 | 25 % | 25 % | `res.performance`, `tracks.freeze`, `tracks.bounce` |
+| P14 | Resolver errores de routing | 6 | 33 % | 67 % | `tracks.routing`, `tracks.routing` |
+| P15 | Optimizar recursos | 4 | 25 % | 50 % | `tracks.freeze`, `tracks.bounce` |
 | P16 | Progresión de acordes que suena (E2) | 5 | 100 % | 100 % | — |
 | P17 | Línea de bajo desde los acordes | 4 | 75 % | 75 % | `midi.voice_leading` |
-| P18 | Gain staging inicial | 4 | 0 % | 0 % | `mix.meters`, `master.loudness`, `mix.gain_staging`, `mix.meters` |
+| P18 | Gain staging inicial | 4 | 0 % | 50 % | `master.loudness`, `mix.gain_staging` |
 | P19 | Comprobación de mastering | 3 | 0 % | 0 % | `listen.process_tap`, `master.loudness`, `master.reference` |
 | P20 | Sidechain bombo-bajo | 4 | 0 % | 50 % | `tracks.buses_sidechain`, `listen.track_capture` |
-| P21 | Pasar de loop a canción | 5 | 20 % | 20 % | `arr.session_to_arrangement`, `arr.duplicate_section`, `session.locators`, `arr.full_arrangement` |
-| P22 | Capturar una idea improvisada | 3 | 33 % | 67 % | `midi.capture` |
+| P21 | Pasar de loop a canción | 5 | 20 % | 40 % | `arr.session_to_arrangement`, `arr.duplicate_section`, `arr.full_arrangement` |
+| P22 | Capturar una idea improvisada | 3 | 33 % | 100 % | — |
 | P23 | Preparar audio importado | 4 | 0 % | 0 % | `audio.import`, `audio.warp`, `audio.warp_markers`, `audio.transpose` |
 | P24 | Instrumento sampleado desde una grabación | 3 | 67 % | 67 % | `audio.to_sampler` |
 | P25 | Sesión adaptada a la edición | 3 | 33 % | 33 % | `res.adaptive_templates`, `session.templates` |
@@ -69,9 +69,9 @@ Criterios de éxito: Nombres coherentes; Colores por familia; Grupos por familia
 | Colorear por familia | `tracks.color` | `implemented` | B |
 | Agrupar por familia | `tracks.group` | `not-implemented` | E |
 | Reordenar | `tracks.reorder` | `not-implemented` | E |
-| Marcar secciones | `session.locators` | `not-implemented` | B |
+| Marcar secciones | `session.locators` | `simulator-only` | B |
 
-Cobertura: 1/6 pasos en Live real, 3/6 implementados.
+Cobertura: 1/6 pasos en Live real, 4/6 implementados.
 
 ## P03. Construir una progresión con voice leading
 
@@ -102,7 +102,7 @@ Criterios de éxito: Tres escenas nuevas; Variaciones distintas; Loop original i
 | Crear escenas | `session.scenes` | `implemented` | B |
 | Duplicar el loop | `midi.duplicate_clip` | `implemented` | B |
 | Crear variaciones en copias | `midi.variations` | `partial` | C |
-| Nombrar escenas | `session.scene_props` | `not-implemented` | B |
+| Nombrar escenas | `session.scene_props` | `partial` | B |
 | Lanzar cada escena | `perf.launch` | `verified-live` | A |
 
 Cobertura: 2/6 pasos en Live real, 4/6 implementados.
@@ -198,14 +198,14 @@ Criterios de éxito: Escenas nombradas; Cuantización global a 1 compás; Botón
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
 | Leer escenas | `session.read_state` | `verified-live` | A |
-| Nombrar escenas | `session.scene_props` | `not-implemented` | B |
-| Cuantización global | `session.global_quantization` | `not-implemented` | B |
+| Nombrar escenas | `session.scene_props` | `partial` | B |
+| Cuantización global | `session.global_quantization` | `simulator-only` | B |
 | Lanzamiento | `perf.launch` | `verified-live` | A |
-| Pánico | `perf.stop_all` | `not-implemented` | B |
+| Pánico | `perf.stop_all` | `simulator-only` | B |
 | Recuperarse de un corte | `perf.recovery` | `partial` | C |
 | Control sin ratón | `perf.hands_free` | `not-implemented` | C |
 
-Cobertura: 2/7 pasos en Live real, 2/7 implementados.
+Cobertura: 2/7 pasos en Live real, 4/7 implementados.
 
 ## P11. Exportar stems
 
@@ -262,13 +262,13 @@ Criterios de éxito: Causa identificada; Arreglo propuesto; Verificado tras apli
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
 | Leer pistas | `tracks.read` | `verified-live` | A |
-| Leer routing | `tracks.routing` | `not-implemented` | B |
-| Leer monitorización | `tracks.monitoring` | `not-implemented` | B |
-| Corregir routing | `tracks.routing` | `not-implemented` | B |
+| Leer routing | `tracks.routing` | `partial` | B |
+| Leer monitorización | `tracks.monitoring` | `simulator-only` | B |
+| Corregir routing | `tracks.routing` | `partial` | B |
 | Armar | `tracks.arm` | `verified-live` | A |
-| Comprobar nivel | `mix.meters` | `not-implemented` | B |
+| Comprobar nivel | `mix.meters` | `simulator-only` | B |
 
-Cobertura: 2/6 pasos en Live real, 2/6 implementados.
+Cobertura: 2/6 pasos en Live real, 4/6 implementados.
 
 ## P15. Optimizar recursos
 
@@ -278,12 +278,12 @@ Criterios de éxito: Pistas pesadas identificadas; Propuesta de congelado o boun
 
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
-| Medir CPU | `res.performance` | `not-implemented` | B |
+| Medir CPU | `res.performance` | `simulator-only` | B |
 | Leer dispositivos | `inst.devices_read` | `verified-live` | A |
 | Congelar | `tracks.freeze` | `not-implemented` | E |
 | Bounce | `tracks.bounce` | `not-implemented` | E |
 
-Cobertura: 1/4 pasos en Live real, 1/4 implementados.
+Cobertura: 1/4 pasos en Live real, 2/4 implementados.
 
 ## P16. Progresión de acordes que suena (E2)
 
@@ -324,12 +324,12 @@ Criterios de éxito: Ninguna pista por encima del objetivo; Máster con margen.
 
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
-| Leer picos | `mix.meters` | `not-implemented` | B |
+| Leer picos | `mix.meters` | `simulator-only` | B |
 | Medir sonoridad | `master.loudness` | `not-implemented` | C |
 | Ajustar volúmenes | `mix.gain_staging` | `partial` | C |
-| Verificar | `mix.meters` | `not-implemented` | B |
+| Verificar | `mix.meters` | `simulator-only` | B |
 
-Cobertura: 0/4 pasos en Live real, 0/4 implementados.
+Cobertura: 0/4 pasos en Live real, 2/4 implementados.
 
 ## P19. Comprobación de mastering
 
@@ -371,10 +371,10 @@ Criterios de éxito: Secciones en el timeline; Marcadores por sección.
 | Leer escenas | `session.read_state` | `verified-live` | A |
 | Llevar clips al timeline | `arr.session_to_arrangement` | `not-implemented` | B |
 | Duplicar secciones | `arr.duplicate_section` | `not-implemented` | C |
-| Marcadores | `session.locators` | `not-implemented` | B |
+| Marcadores | `session.locators` | `simulator-only` | B |
 | Arreglo completo | `arr.full_arrangement` | `not-implemented` | C |
 
-Cobertura: 1/5 pasos en Live real, 1/5 implementados.
+Cobertura: 1/5 pasos en Live real, 2/5 implementados.
 
 ## P22. Capturar una idea improvisada
 
@@ -385,10 +385,10 @@ Criterios de éxito: Clip con lo tocado; Cuantizado en copia.
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
 | Armar pista | `tracks.arm` | `verified-live` | A |
-| Capture MIDI | `midi.capture` | `not-implemented` | B |
+| Capture MIDI | `midi.capture` | `simulator-only` | B |
 | Cuantizar en copia | `midi.quantize` | `implemented` | B |
 
-Cobertura: 1/3 pasos en Live real, 2/3 implementados.
+Cobertura: 1/3 pasos en Live real, 3/3 implementados.
 
 ## P23. Preparar audio importado
 

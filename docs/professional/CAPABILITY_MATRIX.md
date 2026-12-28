@@ -44,9 +44,9 @@ documentadas para Max for Live; usarlas desde un Remote Script Python exige prob
 | --- | --- |
 | `verified-live` | 16 |
 | `implemented` | 13 |
-| `simulator-only` | 7 |
-| `partial` | 10 |
-| `not-implemented` | 101 |
+| `simulator-only` | 17 |
+| `partial` | 12 |
+| `not-implemented` | 89 |
 | `excluded` | 6 |
 
 ## 3.1 Sesión
@@ -59,14 +59,14 @@ documentadas para Max for Live; usarlas desde un Remote Script Python exige prob
 | Guardar el set | `excluded` | E | lite+ | Escritura | P3 | Media |
 | Duplicar un proyecto de forma segura | `not-implemented` | C | lite+ | Escritura | P2 | Baja |
 | Tempo | `verified-live` | A | lite+ | Escritura | P0 | Alta |
-| Compás | `not-implemented` | B | lite+ | Escritura | P1 | Media |
+| Compás | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Transporte (reproducir y parar) | `implemented` | B | lite+ | Escritura | P1 | Media |
 | Posición y bucle de Arrangement (lectura) | `verified-live` | A | lite+ | Lectura | P1 | Alta |
-| Cuantización global de lanzamiento | `not-implemented` | B | lite+ | Escritura | P2 | Media |
-| Metrónomo | `not-implemented` | B | lite+ | Escritura | P2 | Media |
-| Marcadores (locators) | `not-implemented` | B | lite+ | Escritura | P1 | Media |
+| Cuantización global de lanzamiento | `simulator-only` | B | lite+ | Escritura | P2 | Media |
+| Metrónomo | `simulator-only` | B | lite+ | Escritura | P2 | Media |
+| Marcadores (locators) | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Escenas: crear, duplicar y lanzar | `implemented` | B | lite+ | Escritura | P1 | Media |
-| Nombre, color y tempo de escena | `not-implemented` | B | lite+ | Escritura | P2 | Media |
+| Nombre, color y tempo de escena | `partial` | B | lite+ | Escritura | P2 | Media |
 | Plantillas de sesión | `partial` | C | lite+ | Escritura | P1 | Media |
 | Deshacer y rehacer desde StudioMate | `excluded` | B | lite+ | Escritura | P3 | Media |
 | Historial y recuperación | `implemented` | C | lite+ | Lectura y escritura | P0 | Media |
@@ -153,8 +153,10 @@ Cambiar el compás del set. Caso profesional: Sesiones en 6/8 o 7/8.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Requiere el transporte parado.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Operaciones: `set_time_signature`
 
 ### Transporte (reproducir y parar) (`session.transport`)
 
@@ -189,9 +191,10 @@ Rejilla a la que entran clips y escenas. Caso profesional: Lanzamientos a compá
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
-- Limitaciones: Propiedad no revisada en la lectura de esta investigación: confirmar en Live.
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Operaciones: `set_launch_quantization`, `get_session_settings`
 
 ### Metrónomo (`session.metronome`)
 
@@ -201,8 +204,10 @@ Activar o desactivar el clic. Caso profesional: Grabar una toma con referencia.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Operaciones: `set_metronome`
 
 ### Marcadores (locators) (`session.locators`)
 
@@ -212,9 +217,10 @@ Marcar y saltar entre secciones. Caso profesional: Señalar intro, estribillo y 
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: M.
 - Dependencias: —
-- Limitaciones: set_or_delete_cue actúa en la posición actual: hay que mover la posición antes.
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. set_or_delete_cue borraría un marcador existente: solo se llama si no hay ninguno en ese compás, y la posición se restaura.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Operaciones: `add_locator`
 
 ### Escenas: crear, duplicar y lanzar (`session.scenes`)
 
@@ -237,8 +243,10 @@ Etiquetar escenas. Caso profesional: Escenas legibles en directo.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Solo el nombre; color y tempo de escena no.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Operaciones: `rename_scene`
 
 ### Plantillas de sesión (`session.templates`)
 
@@ -289,8 +297,8 @@ Qué se hizo, qué falló y qué falta. Caso profesional: Retomar un plan tras c
 | Reordenar pistas | `not-implemented` | E | lite+ | Escritura | P3 | Media |
 | Renombrar pistas | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Colores de pista | `implemented` | B | lite+ | Escritura | P2 | Media |
-| Routing MIDI y de audio | `not-implemented` | B | lite+ | Escritura | P1 | Media |
-| Monitorización (In / Auto / Off) | `not-implemented` | B | lite+ | Escritura | P2 | Baja |
+| Routing MIDI y de audio | `partial` | B | lite+ | Escritura | P1 | Media |
+| Monitorización (In / Auto / Off) | `simulator-only` | B | lite+ | Escritura | P2 | Baja |
 | Armar pistas | `verified-live` | A | lite+ | Escritura | P0 | Alta |
 | Seleccionar pista | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Solo y mute | `implemented` | B | lite+ | Escritura | P1 | Media |
@@ -405,8 +413,10 @@ Entradas y salidas de cada pista. Caso profesional: Resolver «no suena» o «no
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: medium. Complejidad: M.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Solo lectura; cambiar el routing no está implementado.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Operaciones: `get_track_routing`
 
 ### Monitorización (In / Auto / Off) (`tracks.monitoring`)
 
@@ -416,9 +426,10 @@ Modo de escucha de la entrada. Caso profesional: Evitar ecos al grabar.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
-- Limitaciones: No figura en la página del LOM revisada: verificar en Live.
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.
 - Prueba en Live real: necesaria
-- Evidencia (Hipótesis): [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Evidencia (Hipótesis): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Operaciones: `set_track_monitoring`
 
 ### Armar pistas (`tracks.arm`)
 
@@ -564,7 +575,7 @@ Eliminar una pista. Caso profesional: Limpiar un proyecto.
 | Duplicar clips | `implemented` | B | lite+ | Escritura | P1 | Media |
 | Duplicar el bucle de un clip | `excluded` | B | lite+ | Escritura | P2 | Media |
 | Overdub y grabación en Session | `not-implemented` | B | lite+ | Escritura | P2 | Media |
-| Capture MIDI (grabación retrospectiva) | `not-implemented` | B | lite+ | Escritura | P1 | Media |
+| Capture MIDI (grabación retrospectiva) | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Grabación de longitud fija | `not-implemented` | B | lite+ | Escritura | P2 | Media |
 
 ### Crear clips MIDI (`midi.create_clip`)
@@ -821,8 +832,10 @@ Recuperar lo que se tocó sin grabar. Caso profesional: No perder una idea impro
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Solo a clips nuevos de Session; se rechaza si una pista armada reproduce un clip (Live añadiría las notas a ese clip).
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Operaciones: `capture_midi`
 
 ### Grabación de longitud fija (`midi.fixed_length`)
 
@@ -1491,7 +1504,7 @@ Recuperar movimientos de parámetros. Caso profesional: No perder un gesto.
 
 | Capacidad | Estado | Clase | Ediciones | Acceso | Prioridad | Confianza |
 | --- | --- | --- | --- | --- | --- | --- |
-| Medición de niveles (picos) | `not-implemented` | B | lite+ | Lectura | P1 | Media |
+| Medición de niveles (picos) | `simulator-only` | B | lite+ | Lectura | P1 | Media |
 | Gain staging | `partial` | C | lite+ | Escritura | P1 | Media |
 | EQ, compresión, saturación, reverb y delay | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Compresión paralela | `not-implemented` | B | lite+ | Escritura | P2 | Media |
@@ -1508,9 +1521,10 @@ Nivel aproximado de cada pista. Caso profesional: Detectar una pista que satura.
 - Alternativas: —
 - Reversibilidad: No aplica (no cambia Live). Riesgo: low. Complejidad: S.
 - Dependencias: —
-- Limitaciones: No es LUFS ni dBTP; se lee por sondeo.
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. No es LUFS ni dBTP; el simulador devuelve silencio, nunca valores inventados.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Operaciones: `get_performance_meters`
 
 ### Gain staging (`mix.gain_staging`)
 
@@ -1674,10 +1688,10 @@ Sonoridad y balance frente a un tema elegido. Caso profesional: ¿Mi mezcla tien
 | Capacidad | Estado | Clase | Ediciones | Acceso | Prioridad | Confianza |
 | --- | --- | --- | --- | --- | --- | --- |
 | Lanzamiento sincronizado | `verified-live` | A | lite+ | Escritura | P0 | Alta |
-| Cuantización de grabación | `not-implemented` | B | lite+ | Escritura | P2 | Media |
+| Cuantización de grabación | `simulator-only` | B | lite+ | Escritura | P2 | Media |
 | Captura y cierre de loops | `not-implemented` | D | standard+ | Escritura | P3 | Baja |
 | Cambios de instrumento | `partial` | B | lite+ | Escritura | P2 | Media |
-| Parada de clips (pánico) | `not-implemented` | B | lite+ | Escritura | P1 | Media |
+| Parada de clips (pánico) | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Controladores MIDI | `not-implemented` | C | lite+ | Lectura | P3 | Media |
 | Mapeos MIDI y de teclado | `not-implemented` | E | lite+ | Escritura | P3 | Media |
 | Recuperación ante errores | `partial` | C | lite+ | Lectura y escritura | P1 | Media |
@@ -1704,18 +1718,20 @@ Rejilla al grabar. Caso profesional: Tomas en tiempo.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Song y Song.View (Cycling ’74)](https://docs.cycling74.com/apiref/lom/song/)
+- Operaciones: `set_record_quantization`
 
 ### Captura y cierre de loops (`perf.looper`)
 
 Loop en directo. Caso profesional: Actuación con looper.
 
 - Método principal: Dispositivo Looper (API de LooperDevice desde 12.0.5)
-- Alternativas: —
+- Alternativas: prepare_looping_session: looping con clips de Session, nativo y válido en Lite (simulador)
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: M.
 - Dependencias: —
-- Limitaciones: Disponibilidad del Looper por edición sin confirmar.
+- Limitaciones: Disponibilidad del Looper por edición sin confirmar. StudioMate no controla el dispositivo Looper: el flujo de looping usa clips de Session y deja la grabación a la persona.
 - Prueba en Live real: necesaria
 - Evidencia (Documentación oficial): [Live 12 Release Notes (12.0–12.4.17)](https://www.ableton.com/en/release-notes/live-12/)
 
@@ -1739,8 +1755,10 @@ Parar todo de golpe. Caso profesional: Recuperarse de un error en directo.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Botón «Parar todo» en Desktop; funciona también grabando.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Operaciones: `stop_all_clips`, `stop_track_clips`
 
 ### Controladores MIDI (`perf.controllers`)
 
@@ -1797,7 +1815,7 @@ Control sin mirar la pantalla. Caso profesional: Directo con las manos en el tec
 | Gestión de presets | `not-implemented` | C | lite+ | Escritura | P3 | Baja |
 | Instalación de recursos autorizados | `not-implemented` | E | lite+ | Escritura | P3 | Media |
 | Detección de dependencias | `not-implemented` | C | lite+ | Lectura | P2 | Baja |
-| Rendimiento (CPU) | `not-implemented` | B | lite+ | Lectura | P0 | Media |
+| Rendimiento (CPU) | `simulator-only` | B | lite+ | Lectura | P0 | Media |
 | Compatibilidad y límites de edición | `verified-live` | A | lite+ | Lectura | P0 | Alta |
 | Perfiles musicales | `not-implemented` | C | lite+ | Escritura | P3 | Baja |
 | Plantillas adaptativas | `not-implemented` | C | lite+ | Escritura | P2 | Media |
@@ -1878,8 +1896,10 @@ Carga del motor de audio. Caso profesional: Avisar antes de cargar un piano en p
 - Alternativas: —
 - Reversibilidad: No aplica (no cambia Live). Riesgo: low. Complejidad: S.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Medidor de CPU de Live (average/peak_process_usage); el simulador devuelve null.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/); [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/); [Live Object Model: índice (Cycling ’74)](https://docs.cycling74.com/apiref/lom/)
+- Operaciones: `get_performance_meters`
 
 ### Compatibilidad y límites de edición (`res.edition_limits`)
 

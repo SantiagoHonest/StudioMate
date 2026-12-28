@@ -60,7 +60,9 @@ describe('playing live (Remote Script 0.4 operations, simulator)', () => {
       await run('set_track_monitoring', { trackId: 'track-1', monitoring: 'in' }),
     ).toMatchObject({ ok: true, data: { monitoring: 'in' } });
     await run('rename_scene', { sceneIndex: 0, name: 'Intro' });
-    expect(await run('get_live_set')).toMatchObject({ data: { sceneNames: expect.arrayContaining(['Intro']) } });
+    expect(await run('get_live_set')).toMatchObject({
+      data: { sceneNames: expect.arrayContaining(['Intro']) as unknown },
+    });
   });
 
   it('refuses a time signature change while playing, but always lets everything stop', async () => {
@@ -92,7 +94,9 @@ describe('an older Remote Script (before 0.4)', () => {
     const executor = new Executor({ adapter: older, mode: 'creative' });
     const result = await executor.execute('get_capabilities', {});
     const operations = (
-      result as { data: { operations: { name: string; allowed: boolean; needsScriptUpdate?: true }[] } }
+      result as {
+        data: { operations: { name: string; allowed: boolean; needsScriptUpdate?: true }[] };
+      }
     ).data.operations;
     for (const name of SCRIPT_04_OPERATIONS) {
       expect(operations.find((operation) => operation.name === name)).toMatchObject({

@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { LAUNCH_QUANTIZATIONS } from './live.js';
 import { LIMITS } from './operations.js';
 
 /**
@@ -208,6 +209,47 @@ export const organizeWorkflowSchema = z.strictObject({
   colors: z.boolean().default(true).describe('Colour tracks by role (drums, bass, keys, …)'),
 });
 export type OrganizeWorkflow = z.output<typeof organizeWorkflowSchema>;
+
+// --- Playing live (Remote Script 0.4) ---
+
+const looperName = z.string().trim().min(1).max(LIMITS.nameLength);
+
+/** Session View looping with native Live only: tracks ready to record loops into empty slots. */
+export const loopingWorkflowSchema = z.strictObject({
+  tempo: z.number().min(LIMITS.tempo.min).max(LIMITS.tempo.max).optional(),
+  audioLoopers: z
+    .array(looperName)
+    .max(4)
+    .default([])
+    .describe('Names of new audio tracks to record loops into (voice, guitar…), e.g. ["Loop Voz"]'),
+  midiLoopers: z
+    .array(looperName)
+    .max(4)
+    .default([])
+    .describe('Names of new MIDI tracks to record loops into, e.g. ["Loop Keys"]'),
+  instrument: instrumentQuery.optional().describe('Native instrument for the MIDI loopers'),
+  launchQuantization: z.enum(LAUNCH_QUANTIZATIONS).default('1 bar'),
+  metronome: z.boolean().default(true).describe('Click while recording the first loop'),
+});
+export type LoopingWorkflow = z.output<typeof loopingWorkflowSchema>;
+
+/** Get an existing set ready to play live: quantization, scene names, markers, one armed track. */
+export const performanceWorkflowSchema = z.strictObject({
+  launchQuantization: z.enum(LAUNCH_QUANTIZATIONS).default('1 bar'),
+  metronome: z.boolean().default(false),
+  sceneNames: z
+    .array(looperName)
+    .max(16)
+    .default([])
+    .describe('New names for scenes 1, 2, 3… in order, e.g. ["Intro","Verso","Estribillo"]'),
+  markers: z
+    .array(z.strictObject({ bar: z.int().min(1).max(9999), name: looperName }))
+    .max(16)
+    .default([])
+    .describe('Arrangement locators, e.g. [{"bar":1,"name":"Intro"}]'),
+  armTrack: trackRef.optional().describe('One track to arm for playing'),
+});
+export type PerformanceWorkflow = z.output<typeof performanceWorkflowSchema>;
 
 // Read-only workflows: they answer, they never change the set.
 

@@ -204,7 +204,12 @@ export class AbletonLiveAdapter implements AbletonAdapter {
 
   async getSessionSettings(signal: AbortSignal): Promise<SessionSettings> {
     await this.require04(signal);
-    const settings = await this.bridge.request('session_settings', {}, sessionSettingsSchema, signal);
+    const settings = await this.bridge.request(
+      'session_settings',
+      {},
+      sessionSettingsSchema,
+      signal,
+    );
     const { locators } = await this.bridge.request('locators', {}, locatorsSchema, signal);
     return {
       timeSignature: settings.timeSignature,

@@ -233,6 +233,55 @@ describe('musical workflows on the simulator (E3–E9)', () => {
   });
 });
 
+describe('playing live workflows on the simulator (E8, Remote Script 0.4 operations)', () => {
+  it('E8: a looping session with native Live only; recording stays with the person', async () => {
+    const { plan, facts } = await runApproved('prepare_looping_session', {
+      tempo: 90,
+      audioLoopers: ['Loop Voz'],
+      midiLoopers: ['Loop Keys'],
+      instrument: 'piano',
+    });
+    const operations = plan.steps.map((step) => step.operation);
+    expect(operations).toEqual(
+      expect.arrayContaining(['create_audio_track', 'set_track_monitoring', 'load_instrument']),
+    );
+    expect(operations).not.toContain('capture_midi'); // never records or captures by itself
+    expect(operations.filter((operation) => operation === 'set_track_arm')).toHaveLength(1);
+    expect((await trackNamed('Loop Voz')).arm).toBe(true);
+    expect((await trackNamed('Loop Keys')).arm).toBe(false);
+    expect(await simulator.getSessionSettings()).toMatchObject({
+      launchQuantization: '1 bar',
+      metronome: true,
+    });
+    expect(facts.notes).toEqual(
+      expect.arrayContaining([expect.stringContaining('Fixed Length') as unknown]),
+    );
+  });
+
+  it('gets a set ready to play: scene names, markers, one armed track', async () => {
+    const { plan } = await runApproved('prepare_performance_session', {
+      sceneNames: ['Intro', 'Verso'],
+      markers: [
+        { bar: 1, name: 'Intro' },
+        { bar: 9, name: 'Verso' },
+      ],
+      armTrack: '1-MIDI',
+    });
+    expect(plan.steps.filter((step) => step.operation === 'add_locator')).toHaveLength(2);
+    expect((await simulator.getLiveSet()).sceneNames.slice(0, 2)).toEqual(['Intro', 'Verso']);
+    expect((await simulator.getSessionSettings()).locators.map((l) => l.timeBeats)).toEqual([
+      0, 32,
+    ]);
+    await expect(
+      session.proposeWorkflow(
+        'prepare_performance_session',
+        { sceneNames: Array(9).fill('X') },
+        'manual',
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+  });
+});
+
 describe('E11: an external MCP client proposes a workflow; only the person approves it', () => {
   it('turns it into a plan card with the client as origin, applied only after approval', async () => {
     const server = new ExternalServer(session);

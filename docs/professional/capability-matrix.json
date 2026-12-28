@@ -275,11 +275,11 @@
     },
     "byStatus": {
       "verified-live": 16,
-      "not-implemented": 101,
+      "not-implemented": 89,
       "excluded": 6,
+      "simulator-only": 17,
       "implemented": 13,
-      "partial": 10,
-      "simulator-only": 7
+      "partial": 12
     }
   },
   "capabilities": [
@@ -439,7 +439,7 @@
       "name": "Compás",
       "description": "Cambiar el compás del set.",
       "useCase": "Sesiones en 6/8 o 7/8.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.signature_numerator / signature_denominator",
       "alternatives": [],
@@ -447,16 +447,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Requiere el transporte parado.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-song"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-song"],
+      "studiomateOperations": ["set_time_signature"]
     },
     {
       "id": "session.transport",
@@ -514,7 +514,7 @@
       "name": "Cuantización global de lanzamiento",
       "description": "Rejilla a la que entran clips y escenas.",
       "useCase": "Lanzamientos a compás en directo.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.clip_trigger_quantization",
       "alternatives": [],
@@ -522,16 +522,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": "Propiedad no revisada en la lectura de esta investigación: confirmar en Live.",
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P2",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-index"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-index"],
+      "studiomateOperations": ["set_launch_quantization", "get_session_settings"]
     },
     {
       "id": "session.metronome",
@@ -539,7 +539,7 @@
       "name": "Metrónomo",
       "description": "Activar o desactivar el clic.",
       "useCase": "Grabar una toma con referencia.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.metronome",
       "alternatives": [],
@@ -547,16 +547,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P2",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-index"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-index"],
+      "studiomateOperations": ["set_metronome"]
     },
     {
       "id": "session.locators",
@@ -564,7 +564,7 @@
       "name": "Marcadores (locators)",
       "description": "Marcar y saltar entre secciones.",
       "useCase": "Señalar intro, estribillo y puente.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.cue_points, set_or_delete_cue, jump_to_next_cue",
       "alternatives": [],
@@ -572,16 +572,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": "set_or_delete_cue actúa en la posición actual: hay que mover la posición antes.",
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. set_or_delete_cue borraría un marcador existente: solo se llama si no hay ninguno en ese compás, y la posición se restaura.",
       "complexity": "M",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-song"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-song"],
+      "studiomateOperations": ["add_locator"]
     },
     {
       "id": "session.scenes",
@@ -614,7 +614,7 @@
       "name": "Nombre, color y tempo de escena",
       "description": "Etiquetar escenas.",
       "useCase": "Escenas legibles en directo.",
-      "status": "not-implemented",
+      "status": "partial",
       "class": "B",
       "method": "Scene.name, Scene.color, Scene.tempo",
       "alternatives": [],
@@ -622,16 +622,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Solo el nombre; color y tempo de escena no.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P2",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-index"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-index"],
+      "studiomateOperations": ["rename_scene"]
     },
     {
       "id": "session.templates",
@@ -919,7 +919,7 @@
       "name": "Routing MIDI y de audio",
       "description": "Entradas y salidas de cada pista.",
       "useCase": "Resolver «no suena» o «no graba».",
-      "status": "not-implemented",
+      "status": "partial",
       "class": "B",
       "method": "Track.input/output_routing_type y _channel, available_*",
       "alternatives": [],
@@ -927,16 +927,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "medium",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Solo lectura; cambiar el routing no está implementado.",
       "complexity": "M",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-track"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-track"],
+      "studiomateOperations": ["get_track_routing"]
     },
     {
       "id": "tracks.monitoring",
@@ -944,7 +944,7 @@
       "name": "Monitorización (In / Auto / Off)",
       "description": "Modo de escucha de la entrada.",
       "useCase": "Evitar ecos al grabar.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Track.current_monitoring_state",
       "alternatives": [],
@@ -952,7 +952,7 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": "No figura en la página del LOM revisada: verificar en Live.",
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
@@ -960,8 +960,8 @@
       "priority": "P2",
       "confidence": "low",
       "evidenceKind": "hypothesis",
-      "sources": ["lom-track"],
-      "studiomateOperations": []
+      "sources": ["exp-fake", "exp-sim", "lom-track"],
+      "studiomateOperations": ["set_track_monitoring"]
     },
     {
       "id": "tracks.arm",
@@ -1749,7 +1749,7 @@
       "name": "Capture MIDI (grabación retrospectiva)",
       "description": "Recuperar lo que se tocó sin grabar.",
       "useCase": "No perder una idea improvisada.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.capture_midi(destino), can_capture_midi",
       "alternatives": [],
@@ -1757,16 +1757,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Solo a clips nuevos de Session; se rechaza si una pista armada reproduce un clip (Live añadiría las notas a ese clip).",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-song"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-song"],
+      "studiomateOperations": ["capture_midi"]
     },
     {
       "id": "midi.fixed_length",
@@ -3080,7 +3080,7 @@
       "name": "Medición de niveles (picos)",
       "description": "Nivel aproximado de cada pista.",
       "useCase": "Detectar una pista que satura.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Track.output_meter_left/right/level (0–1, pico con retención)",
       "alternatives": [],
@@ -3088,16 +3088,16 @@
       "access": "read",
       "reversibility": "n/a",
       "risk": "low",
-      "limitations": "No es LUFS ni dBTP; se lee por sondeo.",
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. No es LUFS ni dBTP; el simulador devuelve silencio, nunca valores inventados.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-track"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-track"],
+      "studiomateOperations": ["get_performance_meters"]
     },
     {
       "id": "mix.gain_staging",
@@ -3455,7 +3455,7 @@
       "name": "Cuantización de grabación",
       "description": "Rejilla al grabar.",
       "useCase": "Tomas en tiempo.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.midi_recording_quantization",
       "alternatives": [],
@@ -3463,16 +3463,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P2",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-song"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-song"],
+      "studiomateOperations": ["set_record_quantization"]
     },
     {
       "id": "perf.looper",
@@ -3483,12 +3483,14 @@
       "status": "not-implemented",
       "class": "D",
       "method": "Dispositivo Looper (API de LooperDevice desde 12.0.5)",
-      "alternatives": [],
+      "alternatives": [
+        "prepare_looping_session: looping con clips de Session, nativo y válido en Lite (simulador)"
+      ],
       "editions": "standard+",
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": "Disponibilidad del Looper por edición sin confirmar.",
+      "limitations": "Disponibilidad del Looper por edición sin confirmar. StudioMate no controla el dispositivo Looper: el flujo de looping usa clips de Session y deja la grabación a la persona.",
       "complexity": "M",
       "dependencies": [],
       "needsAudio": false,
@@ -3530,7 +3532,7 @@
       "name": "Parada de clips (pánico)",
       "description": "Parar todo de golpe.",
       "useCase": "Recuperarse de un error en directo.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Song.stop_all_clips, Track.stop_all_clips",
       "alternatives": [],
@@ -3538,16 +3540,16 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Botón «Parar todo» en Desktop; funciona también grabando.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-track"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-track"],
+      "studiomateOperations": ["stop_all_clips", "stop_track_clips"]
     },
     {
       "id": "perf.controllers",
@@ -3805,7 +3807,7 @@
       "name": "Rendimiento (CPU)",
       "description": "Carga del motor de audio.",
       "useCase": "Avisar antes de cargar un piano en plena reproducción.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
       "method": "Application.average_process_usage / peak_process_usage; Track.performance_impact",
       "alternatives": [],
@@ -3813,16 +3815,16 @@
       "access": "read",
       "reversibility": "n/a",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.4 (sin instalar): pendiente de verificar en Live. Medidor de CPU de Live (average/peak_process_usage); el simulador devuelve null.",
       "complexity": "S",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P0",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-track", "lom-index"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-track", "lom-index"],
+      "studiomateOperations": ["get_performance_meters"]
     },
     {
       "id": "res.edition_limits",
@@ -4228,17 +4230,17 @@
         {
           "action": "Marcar secciones",
           "capability": "session.locators",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         }
       ],
       "coverage": {
         "steps": 6,
         "verifiedLive": 1,
-        "implemented": 3,
+        "implemented": 4,
         "verifiedLivePercent": 17,
-        "implementedPercent": 50,
-        "blocking": ["tracks.group", "tracks.reorder", "session.locators"]
+        "implementedPercent": 67,
+        "blocking": ["tracks.group", "tracks.reorder"]
       }
     },
     {
@@ -4330,7 +4332,7 @@
         {
           "action": "Nombrar escenas",
           "capability": "session.scene_props",
-          "status": "not-implemented",
+          "status": "partial",
           "class": "B"
         },
         {
@@ -4624,13 +4626,13 @@
         {
           "action": "Nombrar escenas",
           "capability": "session.scene_props",
-          "status": "not-implemented",
+          "status": "partial",
           "class": "B"
         },
         {
           "action": "Cuantización global",
           "capability": "session.global_quantization",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -4642,7 +4644,7 @@
         {
           "action": "Pánico",
           "capability": "perf.stop_all",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -4661,16 +4663,10 @@
       "coverage": {
         "steps": 7,
         "verifiedLive": 2,
-        "implemented": 2,
+        "implemented": 4,
         "verifiedLivePercent": 29,
-        "implementedPercent": 29,
-        "blocking": [
-          "session.scene_props",
-          "session.global_quantization",
-          "perf.stop_all",
-          "perf.recovery",
-          "perf.hands_free"
-        ]
+        "implementedPercent": 57,
+        "blocking": ["session.scene_props", "perf.recovery", "perf.hands_free"]
       }
     },
     {
@@ -4814,19 +4810,19 @@
         {
           "action": "Leer routing",
           "capability": "tracks.routing",
-          "status": "not-implemented",
+          "status": "partial",
           "class": "B"
         },
         {
           "action": "Leer monitorización",
           "capability": "tracks.monitoring",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
           "action": "Corregir routing",
           "capability": "tracks.routing",
-          "status": "not-implemented",
+          "status": "partial",
           "class": "B"
         },
         {
@@ -4838,17 +4834,17 @@
         {
           "action": "Comprobar nivel",
           "capability": "mix.meters",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         }
       ],
       "coverage": {
         "steps": 6,
         "verifiedLive": 2,
-        "implemented": 2,
+        "implemented": 4,
         "verifiedLivePercent": 33,
-        "implementedPercent": 33,
-        "blocking": ["tracks.routing", "tracks.monitoring", "tracks.routing", "mix.meters"]
+        "implementedPercent": 67,
+        "blocking": ["tracks.routing", "tracks.routing"]
       }
     },
     {
@@ -4864,7 +4860,7 @@
         {
           "action": "Medir CPU",
           "capability": "res.performance",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -4889,10 +4885,10 @@
       "coverage": {
         "steps": 4,
         "verifiedLive": 1,
-        "implemented": 1,
+        "implemented": 2,
         "verifiedLivePercent": 25,
-        "implementedPercent": 25,
-        "blocking": ["res.performance", "tracks.freeze", "tracks.bounce"]
+        "implementedPercent": 50,
+        "blocking": ["tracks.freeze", "tracks.bounce"]
       }
     },
     {
@@ -4990,7 +4986,7 @@
         {
           "action": "Leer picos",
           "capability": "mix.meters",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -5008,17 +5004,17 @@
         {
           "action": "Verificar",
           "capability": "mix.meters",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         }
       ],
       "coverage": {
         "steps": 4,
         "verifiedLive": 0,
-        "implemented": 0,
+        "implemented": 2,
         "verifiedLivePercent": 0,
-        "implementedPercent": 0,
-        "blocking": ["mix.meters", "master.loudness", "mix.gain_staging", "mix.meters"]
+        "implementedPercent": 50,
+        "blocking": ["master.loudness", "mix.gain_staging"]
       }
     },
     {
@@ -5122,7 +5118,7 @@
         {
           "action": "Marcadores",
           "capability": "session.locators",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -5135,15 +5131,10 @@
       "coverage": {
         "steps": 5,
         "verifiedLive": 1,
-        "implemented": 1,
+        "implemented": 2,
         "verifiedLivePercent": 20,
-        "implementedPercent": 20,
-        "blocking": [
-          "arr.session_to_arrangement",
-          "arr.duplicate_section",
-          "session.locators",
-          "arr.full_arrangement"
-        ]
+        "implementedPercent": 40,
+        "blocking": ["arr.session_to_arrangement", "arr.duplicate_section", "arr.full_arrangement"]
       }
     },
     {
@@ -5161,7 +5152,7 @@
         {
           "action": "Capture MIDI",
           "capability": "midi.capture",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -5174,10 +5165,10 @@
       "coverage": {
         "steps": 3,
         "verifiedLive": 1,
-        "implemented": 2,
+        "implemented": 3,
         "verifiedLivePercent": 33,
-        "implementedPercent": 67,
-        "blocking": ["midi.capture"]
+        "implementedPercent": 100,
+        "blocking": []
       }
     },
     {

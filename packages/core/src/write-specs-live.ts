@@ -29,7 +29,10 @@ export function sessionSettings({ adapter, signal }: WriteContext): Promise<Sess
   return adapter.getSessionSettings(signal);
 }
 
-export function trackRouting(trackId: string, { adapter, signal }: WriteContext): Promise<TrackRouting> {
+export function trackRouting(
+  trackId: string,
+  { adapter, signal }: WriteContext,
+): Promise<TrackRouting> {
   if (!adapter.getTrackRouting) throw new StudioMateError('UNSUPPORTED', NEEDS_SCRIPT_04);
   return adapter.getTrackRouting(trackId, signal);
 }
@@ -122,7 +125,8 @@ export const LIVE_WRITE_SPECS: Pick<Specs, LiveOperation> = {
       return {
         locators: locators.map((locator) => ({
           ...locator,
-          bar: locator.timeBeats === null ? null : beatsToBars(locator.timeBeats, timeSignature) + 1,
+          bar:
+            locator.timeBeats === null ? null : beatsToBars(locator.timeBeats, timeSignature) + 1,
         })),
       };
     },
@@ -174,7 +178,11 @@ export const LIVE_WRITE_SPECS: Pick<Specs, LiveOperation> = {
       }
     },
     preview: async ({ trackId, monitoring }, context) => [
-      { field: 'monitoring', before: (await trackRouting(trackId, context)).monitoring, after: monitoring },
+      {
+        field: 'monitoring',
+        before: (await trackRouting(trackId, context)).monitoring,
+        after: monitoring,
+      },
     ],
     change: ({ trackId, monitoring }) =>
       Promise.resolve({ kind: 'set_track_monitoring', trackId, monitoring }),

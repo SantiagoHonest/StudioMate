@@ -633,4 +633,5 @@ export const SCRIPT_04_OPERATIONS: readonly OperationName[] = [
 export const isOperationAvailable = (
   operation: OperationName,
   changes: readonly string[] | null | undefined,
-): boolean => !SCRIPT_04_OPERATIONS.includes(operation) || (changes !== null && changes !== undefined);
+): boolean =>
+  !SCRIPT_04_OPERATIONS.includes(operation) || (changes !== null && changes !== undefined);
