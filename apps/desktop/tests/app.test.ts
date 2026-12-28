@@ -95,6 +95,7 @@ describe('StudioMate Desktop interface', () => {
     expect(text()).toContain('4 compases');
     expect(text()).toContain('Pendiente');
     expect(text()).not.toContain('slotIndex');
+    expect(buttons('Continuar')).toHaveLength(0); // nothing decided yet
 
     const approve = button('Aprobar');
     approve.click();
@@ -127,6 +128,14 @@ describe('StudioMate Desktop interface', () => {
     expect(calls.filter((call) => call.method === 'planApprove')).toHaveLength(1);
     expect(calls.filter((call) => call.method === 'approve')).toHaveLength(0);
     expect(text()).toContain('Aplicado y leído en Live');
+
+    // The model never goes on by itself; the person chooses to continue.
+    const sends = () => calls.filter((call) => call.method === 'assistantSend').length;
+    const before = sends();
+    button('Continuar').click();
+    await flush();
+    expect(sends()).toBe(before + 1);
+    expect(buttons('Continuar')).toHaveLength(0);
   });
 
   it('renders model text as text, never as controls', async () => {

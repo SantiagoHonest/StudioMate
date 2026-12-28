@@ -5,6 +5,7 @@ import { desktopSocketPath } from '@studiomate/ableton';
 import {
   Assistant,
   createMethods,
+  planToolSpec,
   ExternalServer,
   handleLine,
   StudioSession,
@@ -354,12 +355,50 @@ describe('built-in assistant', () => {
       { name: 'get_transport_state', ok: true },
     ]);
 
+    // With changes allowed, the model still gets no loose change tools: only one plan.
     await session.setProfile('assisted');
-    const second = scripted([[call('set_tempo', { tempo: 60, requestId: 'mine' })]]);
+    const second = scripted([
+      [call('set_tempo', { tempo: 60 })],
+      [
+        call('propose_plan', {
+          goal: 'Tempo 60',
+          steps: [{ id: 'tempo', operation: 'set_tempo', args: { tempo: 60, requestId: 'mine' } }],
+        }),
+      ],
+    ]);
     const asked = await send(new Assistant(session, directory, second.factory), 'Tempo 60');
-    expect(asked.proposals).toHaveLength(1);
-    expect(asked.proposals[0]).not.toBe('mine');
+    expect(second.seen[0]?.tools).toContain('propose_plan');
+    expect(second.seen[0]?.tools).not.toContain('set_tempo');
+    expect(asked.activity[0]).toMatchObject({ name: 'set_tempo', ok: false });
+    expect(asked.proposals).toHaveLength(0);
+    expect(asked.plans).toHaveLength(1);
     expect(await tempo()).toBe(120);
+  });
+
+  it('reads a plan sent as JSON text and still validates it', async () => {
+    await session.connect('simulator');
+    await session.setProfile('assisted');
+    const { factory } = scripted([
+      [
+        call('propose_plan', {
+          goal: 'Tempo',
+          steps: JSON.stringify([{ id: 'tempo', operation: 'set_tempo', args: '{"tempo":85}' }]),
+        }),
+      ],
+    ]);
+    const turn = await send(new Assistant(session, directory, factory), 'Tempo 85');
+    expect(turn.plans).toHaveLength(1);
+    expect(session.getPlan(turn.plans[0] ?? '')).toMatchObject({ ready: true });
+  });
+
+  it('describes each allowed operation, with references between steps, in the plan tool', () => {
+    const spec = planToolSpec(['create_midi_track', 'create_empty_midi_clip']);
+    expect(spec.description).toContain(
+      'create_empty_midi_clip(trackId, slotIndex: integer ≥ 0, lengthBars: integer 1–64, name?)',
+    );
+    expect(spec.description).toContain('$ref');
+    expect(JSON.stringify(spec)).not.toContain('requestId');
+    expect(JSON.stringify(spec).length).toBeLessThan(2_000);
   });
 
   it('turns a multi-step request into one plan for the person', async () => {
@@ -502,5 +541,13 @@ describe('interface protocol', () => {
       await ask('{"id":4,"method":"grant","params":{"operations":["set_tempo"],"minutes":999}}'),
     ).toMatchObject({ error: { code: 'INVALID_ARGUMENTS' } });
     expect(await handleLine(methods, 'not json')).toBeNull();
+  });
+
+  it('answers a successful action that returns nothing, so it never reads as a failure', async () => {
+    const methods = createMethods(session, new Assistant(session, directory, scripted([]).factory));
+    const answer = JSON.parse(
+      (await handleLine(methods, '{"id":5,"method":"assistantCancel","params":{}}')) ?? 'null',
+    ) as unknown;
+    expect(answer).toMatchObject({ ok: true, result: { ok: true } });
   });
 });

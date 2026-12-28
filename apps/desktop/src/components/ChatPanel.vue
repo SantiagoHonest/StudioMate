@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { t } from '../i18n';
-import { useChatStore } from '../stores/chat';
+import { useActivityStore } from '../stores/activity';
+import { useChatStore, type ChatItem } from '../stores/chat';
 import { usePermissionsStore } from '../stores/permissions';
 import { useStudioStore } from '../stores/studio';
 import ChatComposer from './ChatComposer.vue';
@@ -11,6 +12,7 @@ import ChatEntry from './ChatEntry.vue';
 const emit = defineEmits<{ action: [action: string] }>();
 
 const chat = useChatStore();
+const activity = useActivityStore();
 const studio = useStudioStore();
 const permissions = usePermissionsStore();
 
@@ -33,6 +35,41 @@ const suggestions = computed(() => {
   }
   return list;
 });
+/** Card states that still wait for the person or for Live. */
+const OPEN_STATES = new Set(['pending', 'executing', 'draft', 'approved', 'running']);
+
+function isDecided(item: ChatItem): boolean {
+  if (item.kind === 'proposal') {
+    const status = activity.proposal(item.requestId)?.status;
+    return status !== undefined && !OPEN_STATES.has(status);
+  }
+  if (item.kind === 'plan') {
+    const status = activity.plan(item.planId)?.status;
+    return status !== undefined && !OPEN_STATES.has(status);
+  }
+  return false;
+}
+
+/**
+ * After the person decides the cards that close the conversation, the model can go on with the
+ * request. It never does so on its own: that would spend calls the person did not ask for.
+ */
+const canContinue = computed(() => {
+  const items = chat.conversation.items;
+  // The cards after the last message: what the model proposed in its last turn.
+  const cards: ChatItem[] = [];
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (!item || item.kind === 'user' || item.kind === 'assistant') break;
+    if (item.kind !== 'external') cards.unshift(item);
+  }
+  return !chat.sending && cards.length > 0 && cards.every(isDecided);
+});
+
+async function continueConversation(): Promise<void> {
+  await chat.send(t('chat.continueMessage'), null);
+}
+
 const lastText = computed(() => {
   const last = chat.conversation.items.at(-1);
   return last?.kind === 'assistant' ? last.text.length : chat.conversation.items.length;
@@ -87,6 +124,10 @@ watch(lastText, async () => {
             <ChatEntry :item="item" @action="(action) => emit('action', action)" />
           </li>
         </ol>
+        <div v-if="canContinue" class="continue">
+          <button type="button" @click="continueConversation">{{ t('chat.continue') }}</button>
+          <span class="small muted">{{ t('chat.continueHint') }}</span>
+        </div>
       </div>
     </div>
     <div class="composer-wrap">
@@ -120,6 +161,14 @@ watch(lastText, async () => {
   padding-top: 12vh;
   text-align: center;
   justify-items: center;
+}
+
+.continue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 .suggestions {

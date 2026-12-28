@@ -8,6 +8,8 @@ export type ErrorCode =
   | 'LIMIT_EXCEEDED'
   | 'NOT_FOUND'
   | 'CONFLICT'
+  /** Another change is waiting for the person's decision. */
+  | 'BUSY'
   | 'RATE_LIMITED'
   | 'DISCONNECTED'
   | 'CANCELLED'

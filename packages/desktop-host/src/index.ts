@@ -1,6 +1,7 @@
 export * from './assistant.js';
 export * from './connections.js';
 export * from './history.js';
+export * from './plan-tool.js';
 export * from './events.js';
 export * from './external-server.js';
 export * from './provider-settings.js';

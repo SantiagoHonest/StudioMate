@@ -291,7 +291,7 @@ export class Executor {
       return;
     }
     if (!proposal && this.options.singlePendingProposal && store.list().length > 0) {
-      throw new StudioMateError('CONFLICT', 'Another change is waiting for the user. Try later.');
+      throw new StudioMateError('BUSY', 'Another change is waiting for the user. Try later.');
     }
     if (!proposal) {
       const now = this.options.now?.() ?? Date.now();

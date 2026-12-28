@@ -1,0 +1,101 @@
+import { OPERATIONS } from '@studiomate/contracts';
+import type { WriteOperation } from '@studiomate/core';
+import * as z from 'zod/v4';
+import type { ToolSpec } from './providers.js';
+
+export const PLAN_TOOL = 'propose_plan';
+
+interface JsonSchema {
+  type?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  enum?: unknown[];
+  anyOf?: JsonSchema[];
+  minimum?: number;
+  exclusiveMinimum?: number;
+  maximum?: number;
+}
+
+/**
+ * The only change tool the chat model gets. Every change, even a single one, becomes a plan the
+ * person reviews in one card. Arguments are described as one compact line per operation, so the
+ * tool fits in a local model's context; the core validates every step again and explains errors.
+ */
+export function planToolSpec(writes: readonly WriteOperation[]): ToolSpec {
+  return {
+    name: PLAN_TOOL,
+    description: [
+      'Proposes the changes the person asked for as ONE ordered plan, even a single change.',
+      'The person reviews and approves it in StudioMate; nothing changes before that.',
+      'Each step is {"id": short id, "operation": name, "args": {…}}. Operations and their args',
+      '(? = optional):',
+      ...writes.map(signature),
+      'To use what an earlier step creates, write {"$ref":"<step id>.trackId"} as trackId',
+      '(after create_midi_track or create_audio_track) or {"$ref":"<step id>.sceneIndex"} as',
+      'slotIndex (after create_scene).',
+    ].join('\n'),
+    parameters: {
+      type: 'object',
+      properties: {
+        goal: { type: 'string', description: 'The goal in the person’s words' },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Short id: lowercase letters, digits, "-"' },
+              operation: { type: 'string', enum: [...writes] },
+              args: { type: 'object', description: 'Arguments of the operation' },
+            },
+            required: ['id', 'operation', 'args'],
+          },
+        },
+      },
+      required: ['goal', 'steps'],
+    },
+  };
+}
+
+/** One operation as a line, e.g. "create_empty_midi_clip(trackId, slotIndex: 0–…, lengthBars: 1–64, name?)". */
+export function signature(operation: WriteOperation): string {
+  const schema = toolParameters(OPERATIONS[operation].input) as JsonSchema;
+  const required = new Set(schema.required ?? []);
+  const args = Object.entries(schema.properties ?? {}).map(
+    ([name, property]) => `${name}${required.has(name) ? '' : '?'}${typeOf(property)}`,
+  );
+  return `- ${operation}(${args.join(', ')})`;
+}
+
+function typeOf(property: JsonSchema): string {
+  if (property.enum) return `: ${property.enum.join('|')}`;
+  if (property.anyOf) return `: ${property.anyOf.map((option) => typeOf(option).slice(2)).join(' or ')}`;
+  if (property.type === 'integer' || property.type === 'number') return `: ${rangeOf(property)}`;
+  if (property.type === 'boolean') return ': true|false';
+  if (property.type === 'array' && property.items?.properties) {
+    return `: [{${Object.keys(property.items.properties).join(', ')}}]`;
+  }
+  if (property.type === 'array') return ': [string]';
+  return '';
+}
+
+function rangeOf({ type, minimum: inclusive, exclusiveMinimum, maximum }: JsonSchema): string {
+  const word = type === 'integer' ? 'integer' : 'number';
+  const minimum = inclusive ?? exclusiveMinimum;
+  const huge = maximum !== undefined && maximum > 1e6;
+  if (minimum === undefined && (maximum === undefined || huge)) return word;
+  if (maximum === undefined || huge) return `${word} ≥ ${String(minimum)}`;
+  return `${word} ${String(minimum ?? '')}–${String(maximum)}`;
+}
+
+/** JSON schema of an operation's input as a tool parameter list, without requestId. */
+export function toolParameters(input: z.ZodType): Record<string, unknown> {
+  // "input": arguments with a default are optional for whoever writes them.
+  const schema = z.toJSONSchema(input, { io: 'input' }) as Record<string, unknown>;
+  const properties = { ...(schema.properties as Record<string, unknown> | undefined) };
+  delete properties.requestId;
+  const required = Array.isArray(schema.required)
+    ? (schema.required as string[]).filter((key) => key !== 'requestId')
+    : [];
+  return { ...schema, properties, required };
+}

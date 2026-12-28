@@ -167,7 +167,10 @@ function method<S extends z.ZodType>(schema: S, action: (params: z.output<S>) =>
       if (!parsed.success) {
         return Promise.reject(new StudioMateError('INVALID_ARGUMENTS', 'Invalid parameters'));
       }
-      return Promise.resolve().then(() => action(parsed.data));
+      // An action that returns nothing still answers: the interface reads null as a failure.
+      return Promise.resolve()
+        .then(() => action(parsed.data))
+        .then((result) => (result === undefined ? { ok: true } : result));
     },
   };
 }

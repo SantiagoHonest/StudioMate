@@ -110,10 +110,13 @@ cuenta** (cada paso puede deshacerse en Live con ⌘Z).
 ## Separación entre la app y los clientes de IA
 
 - Los clientes externos (Claude Code, Claude Desktop, Codex) usan el servidor MCP. Este no tiene la
-  clave de sesión, así que con Live real solo puede leer.
+  clave de sesión: con Live real lee y, en modo `desktop`, envía peticiones o planes que Desktop
+  convierte en tarjetas. Solo un cambio suelto puede esperar aprobación a la vez (`BUSY`).
 - El chat interno se ejecuta dentro del proceso de confianza, pero el modelo solo ve una lista de
-  herramientas. No hay herramienta para aprobar, cambiar permisos ni emparejar. Las herramientas de
-  cambio solo aparecen si la política no las bloquea, y siempre generan propuestas.
+  herramientas. No hay herramienta para aprobar, cambiar permisos ni emparejar. Para cambiar algo
+  solo tiene `propose_plan` (si la política permite alguna operación): toda petición, aunque sea un
+  cambio, llega como una tarjeta de plan. Tras decidirla, la persona pulsa «Continuar» si quiere
+  que el modelo siga; nunca sigue solo.
 - El proceso de confianza habla con la app por su entrada y salida estándar. Para los clientes MCP
   abre un único socket Unix local (`run/desktop.sock`, `0600` en un directorio `0700`, máximo 4
   clientes, líneas limitadas). Por él solo llegan operaciones, planes y consultas de estado:

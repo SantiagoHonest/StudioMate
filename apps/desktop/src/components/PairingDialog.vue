@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { t } from '../i18n';
+import { lastError } from '../stores/request';
 import { useStudioStore } from '../stores/studio';
 import ModalDialog from './ModalDialog.vue';
 
@@ -11,6 +12,8 @@ const studio = useStudioStore();
 
 const code = ref('');
 const failed = ref(false);
+/** Why the last attempt failed, in words; a wrong code is the most common case. */
+const failure = ref('');
 const working = ref(false);
 
 const valid = computed(() => /^\d{6}$/.test(code.value.replace(/\s/g, '')));
@@ -25,8 +28,18 @@ async function confirm(): Promise<void> {
   working.value = true;
   const done = await studio.finishPairing(code.value.replace(/\s/g, ''));
   working.value = false;
-  if (done) emit('close');
-  else failed.value = true;
+  if (done) {
+    emit('close');
+    return;
+  }
+  failure.value = failureMessage(lastError.value?.code);
+  failed.value = true;
+}
+
+function failureMessage(code: string | undefined): string {
+  if (code === 'NOT_FOUND') return t('pairing.noPairing');
+  if (code === 'PERMISSION_DENIED') return t('pairing.tooMany');
+  return t('pairing.failed');
 }
 
 onMounted(() => {
@@ -59,7 +72,7 @@ onMounted(() => {
       </button>
       <button type="button" @click="start">{{ t('pairing.newCode') }}</button>
     </form>
-    <p v-if="failed" class="small problem" role="alert">{{ t('pairing.failed') }}</p>
+    <p v-if="failed" class="small problem" role="alert">{{ failure }}</p>
     <p class="small muted">{{ t('pairing.warning') }}</p>
     <p class="small muted">{{ t('pairing.onceNote') }}</p>
   </ModalDialog>

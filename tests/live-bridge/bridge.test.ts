@@ -353,7 +353,7 @@ describe('pairing and signed changes (fake Live)', () => {
     }).toThrow(); // frozen
     expect(
       await desktop.execute('set_tempo', { requestId: 'desktop-tempo-2', tempo: 99 }),
-    ).toMatchObject({ error: { code: 'CONFLICT' } }); // one proposal at a time
+    ).toMatchObject({ error: { code: 'BUSY' } }); // one proposal at a time
 
     proposals.approve(change.requestId);
     expect(await desktop.execute('set_tempo', change)).toMatchObject({

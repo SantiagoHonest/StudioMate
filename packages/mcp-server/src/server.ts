@@ -22,7 +22,8 @@ const INSTRUCTIONS = [
 const DESKTOP_INSTRUCTIONS = [
   'Changes are sent to StudioMate Desktop, where the person approves them.',
   'APPROVAL_REQUIRED means nothing changed yet; check later with get_request_status.',
-  'For two or more related changes use propose_plan: the person approves the plan once.',
+  'For two or more changes use propose_plan: the person approves the plan once.',
+  'Only one single change can wait for approval at a time; BUSY means another one is waiting.',
   'Never claim a change happened unless get_request_status says applied.',
 ].join(' ');
 
@@ -100,7 +101,7 @@ function registerDesktopTools(server: McpServer, link: DesktopLink): void {
     {
       title: 'Propose a plan',
       description:
-        'Sends an ordered plan of changes to StudioMate Desktop for the person to review and approve once. A step can use the track another step creates with {"$ref":"<step id>.trackId"}.',
+        'Sends an ordered plan of changes to StudioMate Desktop for the person to review and approve once. Each step is {id, operation, args}: operation is a change tool name and args are exactly that tool\'s arguments without requestId. A step can use what an earlier step creates: {"$ref":"<step id>.trackId"} after create_midi_track or create_audio_track, {"$ref":"<step id>.sceneIndex"} as slotIndex after create_scene. Read tracks and scenes first when a step needs them.',
       inputSchema: planInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },

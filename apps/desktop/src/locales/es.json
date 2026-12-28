@@ -75,11 +75,15 @@
     "activity_PERMISSION_DENIED": "bloqueado por tus permisos",
     "activity_INVALID_ARGUMENTS": "petición no válida",
     "activity_CONFLICT": "Live no lo permite ahora",
+    "activity_BUSY": "otro cambio espera tu aprobación",
     "activity_NOT_FOUND": "no encontrado",
     "activity_LIMIT_EXCEEDED": "límite de Live",
     "activity_failed": "falló",
     "externalRequest": "{client} (según indica) ha enviado una petición para revisar.",
-    "newConversation": "Nueva conversación"
+    "newConversation": "Nueva conversación",
+    "continue": "Continuar",
+    "continueHint": "El asistente sabrá qué decidiste y seguirá con lo que falte.",
+    "continueMessage": "Ya he decidido. Continúa con lo que falte de mi petición."
   },
   "suggestions": {
     "tracks": "Muéstrame las pistas que tengo abiertas.",
@@ -245,6 +249,7 @@
     "retry": "Volver a comprobar",
     "stopFirst": "Para la reproducción en Live y vuelve a intentarlo.",
     "conflict": "Live cambió o no permite ese cambio ahora. Pide la propuesta de nuevo.",
+    "busy": "Otro cambio espera tu decisión. Apruébalo o recházalo y vuelve a intentarlo.",
     "rateLimited": "Demasiadas peticiones seguidas. Espera un momento.",
     "generic": "Algo no salió bien. Puedes volver a intentarlo."
   },
@@ -292,6 +297,8 @@
     "confirm": "Emparejar",
     "newCode": "Pedir otro código",
     "failed": "El código no coincide o caducó. Pide otro e inténtalo de nuevo.",
+    "noPairing": "No hay ningún emparejamiento en curso (puede que ya esté emparejado). Cierra esta ventana y mira el estado; si hace falta, pide un código nuevo.",
+    "tooMany": "Demasiados intentos fallidos. En Live, vuelve a elegir StudioMateProbe en Control Surface y pide un código nuevo.",
     "warning": "Si Live muestra un código que no has pedido aquí, no lo escribas en ningún sitio.",
     "onceNote": "Se empareja una vez por sesión de Live. Al cerrar Live o bloquear la escritura, hay que repetirlo.",
     "start": "Emparejar ahora",

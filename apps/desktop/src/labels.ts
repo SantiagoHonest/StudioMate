@@ -110,6 +110,7 @@ export function guidanceFor(code: string, message: string): Guidance {
     return { text: t('errors.stopFirst'), actions: [] };
   }
   if (code === 'CONFLICT') return { text: t('errors.conflict'), actions: [] };
+  if (code === 'BUSY') return { text: t('errors.busy'), actions: [] };
   if (code === 'RATE_LIMITED') return { text: t('errors.rateLimited'), actions: [] };
   return { text: t('errors.generic'), actions: [] };
 }
