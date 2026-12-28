@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   OPERATIONS,
   StudioMateError,
+  TIMINGS,
+  timingOf,
   type AbletonAdapter,
   type ErrorCode,
   type OperationDefinition,
@@ -32,6 +34,7 @@ export interface ExecutorOptions {
   mode?: PermissionMode;
   confirmDestructive?: ConfirmDestructive;
   audit?: (record: AuditRecord) => void;
+  /** Overrides the time each kind of operation gets (see TIMINGS); for tests. */
   timeoutMs?: number;
   maxWritesPerMinute?: number;
   /** Persists applied request ids across restarts. */
@@ -320,7 +323,10 @@ export class Executor {
     input: Record<string, unknown>,
     clientSignal: AbortSignal | undefined,
   ): Promise<unknown> {
-    const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 5_000);
+    // Each kind of work gets its own time: loading a preset is not a lost connection.
+    const timeout = AbortSignal.timeout(
+      this.options.timeoutMs ?? TIMINGS[timingOf(operation, input)],
+    );
     const signal = clientSignal ? AbortSignal.any([clientSignal, timeout]) : timeout;
     if (signal.aborted) throw new StudioMateError('CANCELLED', 'Cancelled before execution');
 

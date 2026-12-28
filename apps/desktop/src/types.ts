@@ -25,6 +25,8 @@ export interface Status {
   pairingLost: PairingLoss | null;
   readOnlyReason: 'script-read-only' | 'script-outdated' | null;
   error: string | null;
+  /** Live is doing a long change (loading an instrument…): the rest is the last known status. */
+  busy?: { kind: 'instrument' | 'device'; since: number } | null;
 }
 
 export interface Track {
@@ -141,6 +143,8 @@ export interface PlanStep {
   issues: string[];
   status: StepStatus;
   error?: { code: string; message: string };
+  /** After an unclear failure, what Live showed: applied (true), not applied (false), unknown. */
+  reconciled?: boolean | null;
 }
 
 /** Why a whole plan cannot run now: the app chooses the words and the action. */
@@ -238,6 +242,7 @@ export interface AssistantTurn {
   proposals: string[];
   plans: string[];
   cancelled: boolean;
+  deferred?: boolean;
 }
 
 export interface OperationResult {

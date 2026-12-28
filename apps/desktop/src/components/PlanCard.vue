@@ -127,8 +127,12 @@ async function approve(): Promise<void> {
 }
 
 /** A step's failure in words; the technical message stays in the details. */
-const stepError = (step: PlanStep): string =>
-  step.error ? guidanceFor(step.error.code, step.error.message).text : '';
+const stepError = (step: PlanStep): string => {
+  if (!step.error) return '';
+  if (step.reconciled === true) return t('plan.reconciledApplied');
+  if (step.reconciled === null) return t('plan.reconciledUnknown');
+  return guidanceFor(step.error.code, step.error.message).text;
+};
 
 /** The blocker's action, done from the card: the conversation stays where it is. */
 async function runAction(action: string): Promise<void> {

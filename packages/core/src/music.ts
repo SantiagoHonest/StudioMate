@@ -5,6 +5,7 @@
  * Conventions (Ableton Live): a beat is a quarter note; MIDI pitch 60 is C3.
  */
 import { StudioMateError, type MidiNote } from '@studiomate/contracts';
+import { closeVoicing, MusicError, parseChord } from '@studiomate/music';
 
 export const PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FLATS: Record<string, string> = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' };
@@ -204,50 +205,18 @@ function seededRandom(seed: number): () => number {
 
 // --- Chords, for deterministic workflows ---
 
-const SOLFEGE: Record<string, string> = {
-  do: 'C',
-  re: 'D',
-  mi: 'E',
-  fa: 'F',
-  sol: 'G',
-  la: 'A',
-  si: 'B',
-};
-const CHORD_QUALITIES: Record<string, number[]> = {
-  '': [0, 4, 7],
-  maj: [0, 4, 7],
-  mayor: [0, 4, 7],
-  m: [0, 3, 7],
-  min: [0, 3, 7],
-  menor: [0, 3, 7],
-  dim: [0, 3, 6],
-  aug: [0, 4, 8],
-  '7': [0, 4, 7, 10],
-  maj7: [0, 4, 7, 11],
-  m7: [0, 3, 7, 10],
-  sus2: [0, 2, 7],
-  sus4: [0, 5, 7],
-};
-
 /**
- * Pitches of a chord in close position around C3 (Ableton: C3 = 60): "C", "Am", "F#m7", "Bb",
- * or Spanish names "Do", "Lam", "Sol7". Roots above F go an octave down, so voicings stay close.
+ * Pitches of a chord in close position around C3 (Ableton: C3 = 60): "C", "Am", "F#m7b5",
+ * "Bbmaj7", "Dm/F", or Spanish names "Do", "Lam", "Sol7". Roots above F go an octave down,
+ * so voicings stay close. The parsing is @studiomate/music's.
  */
 export function chordPitches(symbol: string): number[] {
-  const text = symbol.trim().toLowerCase().replace('♯', '#').replace('♭', 'b');
-  const solfege = /^(sol|do|re|mi|fa|la|si)/.exec(text);
-  const letter = solfege ? SOLFEGE[solfege[1] ?? ''] : /^[a-g]/.exec(text)?.[0].toUpperCase();
-  if (!letter) throw new StudioMateError('INVALID_ARGUMENTS', `Unknown chord "${symbol}"`);
-  let rest = text.slice(solfege ? (solfege[1] ?? '').length : 1);
-  let root = PITCH_CLASSES.indexOf(letter);
-  if (rest.startsWith('#') || rest.startsWith('b')) {
-    root = (root + (rest.startsWith('#') ? 1 : 11)) % 12;
-    rest = rest.slice(1);
+  try {
+    return closeVoicing(parseChord(symbol));
+  } catch (error) {
+    if (error instanceof MusicError) throw new StudioMateError('INVALID_ARGUMENTS', error.message);
+    throw error;
   }
-  const intervals = CHORD_QUALITIES[rest.trim()];
-  if (!intervals) throw new StudioMateError('INVALID_ARGUMENTS', `Unknown chord "${symbol}"`);
-  const base = 60 + (root > 5 ? root - 12 : root);
-  return intervals.map((interval) => base + interval);
 }
 
 /** A note as add_notes_to_clip takes it. */

@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { t } from '../i18n';
 import { useActivityStore } from '../stores/activity';
+import { usePerformanceStore } from '../stores/performance';
 import { usePermissionsStore } from '../stores/permissions';
 import { useStudioStore } from '../stores/studio';
 import { useUiStore } from '../stores/ui';
@@ -13,6 +14,7 @@ const studio = useStudioStore();
 const permissions = usePermissionsStore();
 const activity = useActivityStore();
 const ui = useUiStore();
+const performance = usePerformanceStore();
 
 /** One of the five states of Live, from the trusted process: never guessed here. */
 const LINK_LABELS: Record<string, { key: string; tone: string }> = {
@@ -27,6 +29,12 @@ const connection = computed(() => {
   const { target, simulated, link } = studio.status;
   if (target === null) return { label: t('header.notConnected'), tone: '' };
   if (simulated) return { label: t('header.simulator'), tone: 'attention' };
+  const busy = studio.status.busy;
+  if (busy) {
+    const key =
+      busy.kind === 'instrument' ? 'header.liveLoadingInstrument' : 'header.liveAddingDevice';
+    return { label: t(key), tone: 'attention' };
+  }
   const known = LINK_LABELS[link] ?? LINK_LABELS.disconnected;
   return { label: t(known?.key ?? 'header.live'), tone: known?.tone ?? '' };
 });
@@ -38,6 +46,13 @@ const signature = computed(() => {
   const value = transport.value?.timeSignature;
   return value ? `${value.numerator}/${value.denominator}` : '';
 });
+/** Only where it can act: real Live, paired, and something is sounding or recording. */
+const canStopEverything = computed(
+  () =>
+    studio.status.link === 'ready' &&
+    !studio.status.simulated &&
+    (transport.value?.isPlaying === true || transport.value?.isRecording === true),
+);
 const playState = computed(() => {
   if (!transport.value) return '';
   if (transport.value.isRecording) return t('header.recording');
@@ -79,6 +94,28 @@ async function toggleLock(): Promise<void> {
     </div>
 
     <div class="spacer" />
+
+    <button
+      v-if="canStopEverything"
+      type="button"
+      class="danger stop-all"
+      :title="t('header.stopAllHint')"
+      @click="studio.emergencyStop()"
+    >
+      {{ t('header.stopAll') }}
+    </button>
+
+    <button
+      v-if="studio.status.target"
+      type="button"
+      class="quiet performance"
+      :class="{ on: performance.settings.enabled }"
+      :aria-pressed="performance.settings.enabled"
+      :title="performance.settings.enabled ? t('performance.toggleOn') : t('performance.toggleOff')"
+      @click="performance.toggle()"
+    >
+      {{ t('performance.toggle') }}
+    </button>
 
     <AutonomyMenu v-if="studio.status.target" />
 
@@ -131,6 +168,15 @@ async function toggleLock(): Promise<void> {
 </template>
 
 <style scoped>
+.stop-all {
+  font-weight: 600;
+}
+
+.performance.on {
+  color: var(--attention, inherit);
+  font-weight: 600;
+}
+
 .header {
   display: flex;
   align-items: center;

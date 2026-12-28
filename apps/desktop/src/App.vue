@@ -12,17 +12,20 @@ import { useChatStore } from './stores/chat';
 import { usePermissionsStore } from './stores/permissions';
 import { lastError } from './stores/request';
 import { useStudioStore } from './stores/studio';
+import { usePerformanceStore } from './stores/performance';
 import { useUiStore, type SettingsSection } from './stores/ui';
 import OnboardingView from './views/OnboardingView.vue';
 import SettingsDialog from './views/SettingsDialog.vue';
 
 const POLL_MS = 3_000;
+const PERFORMANCE_POLL_MS = 10_000;
 
 const studio = useStudioStore();
 const permissions = usePermissionsStore();
 const activity = useActivityStore();
 const chat = useChatStore();
 const ui = useUiStore();
+const performance = usePerformanceStore();
 
 let poll: ReturnType<typeof setInterval> | undefined;
 const stops: (() => void)[] = [];
@@ -46,12 +49,17 @@ async function onAction(action: string): Promise<void> {
     await studio.refreshStatus();
   } else if (action === 'checkProvider') {
     await chat.loadModels(chat.provider);
+  } else if (action.startsWith('answerAnyway:')) {
+    await chat.answerAnyway(action.slice('answerAnyway:'.length));
   }
 }
 
 /** Events from the trusted process: cards update in place, external requests are shown. */
 function onHostEvent(event: { event: string; data: unknown }): void {
   if (event.event === 'proposals' || event.event === 'plans') void activity.refresh();
+  if (event.event === 'performance') {
+    void performance.load().then(restartPolling);
+  }
   if (event.event === 'policy') {
     void permissions.refresh();
     void studio.refreshStatus();
@@ -80,7 +88,9 @@ async function refreshAll(): Promise<void> {
     permissions.refresh(),
     activity.refresh(),
     chat.loadSettings(),
+    performance.load(),
   ]);
+  restartPolling();
   if (!chat.models[chat.provider]) await chat.loadModels(chat.provider);
 }
 
@@ -88,11 +98,26 @@ onMounted(() => {
   ui.setTheme(ui.theme);
   void refreshAll();
   stops.push(chat.listen(), host().onEvent(onHostEvent));
-  poll = setInterval(() => {
-    if (studio.status.target !== null) void studio.refreshStudio();
-    permissions.tick();
-  }, POLL_MS);
+  restartPolling();
 });
+
+/**
+ * Normal: the whole set every 3 s. Performance mode: only the status every 10 s, so Live's
+ * main thread answers fewer queries while it plays.
+ */
+function restartPolling(): void {
+  clearInterval(poll);
+  const live = performance.settings.enabled;
+  poll = setInterval(
+    () => {
+      if (studio.status.target !== null) {
+        void (live ? studio.refreshStatus() : studio.refreshStudio());
+      }
+      permissions.tick();
+    },
+    live ? PERFORMANCE_POLL_MS : POLL_MS,
+  );
+}
 
 onBeforeUnmount(() => {
   clearInterval(poll);

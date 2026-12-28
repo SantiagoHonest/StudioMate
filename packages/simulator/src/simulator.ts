@@ -1,5 +1,6 @@
 import {
   EDITION_LIMITS,
+  SCRIPT_04_CHANGES,
   StudioMateError,
   type AbletonAdapter,
   type AdapterCapabilities,
@@ -16,7 +17,10 @@ import {
   type NewMidiClip,
   type NotePage,
   type ParameterPage,
+  type PerformanceReading,
+  type SessionSettings,
   type TrackDetails,
+  type TrackRouting,
   type TrackPage,
   type TrackSummary,
   type TransportState,
@@ -30,6 +34,7 @@ import {
   searchLibrary,
   type SimDevice,
 } from './library.js';
+import { SimLiveSettings } from './live-settings.js';
 
 export interface SimulatorOptions {
   edition?: Edition;
@@ -62,9 +67,36 @@ interface SimTrack {
 }
 
 const RETURNS = ['A-Reverb', 'B-Delay'];
+/** Every change kind: the simulator stands for the newest Remote Script. */
+const CHANGE_KINDS: ChangeRequest['kind'][] = [
+  'set_tempo',
+  'create_track',
+  'create_midi_clip',
+  'transport',
+  'fire_clip',
+  'fire_scene',
+  'set_song_loop',
+  'rename_track',
+  'set_track_color',
+  'set_track_switch',
+  'set_track_level',
+  'set_track_pan',
+  'select_track',
+  'create_scene',
+  'duplicate_scene',
+  'duplicate_clip',
+  'add_notes',
+  'write_clip_copy',
+  'set_clip_loop',
+  'load_device',
+  'set_device_parameter',
+  ...SCRIPT_04_CHANGES,
+];
 const DEFAULT_COLOR = '#ff9447';
 /** Changes that need the transport stopped, as in the Remote Script. */
 const NEEDS_STOPPED = new Set<ChangeRequest['kind']>([
+  'set_time_signature',
+  'add_locator',
   'set_tempo',
   'create_track',
   'create_scene',
@@ -93,6 +125,7 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
   private selected: string | null = null;
   private connected = true;
   private dropAfterNextWrite = false;
+  private readonly live = new SimLiveSettings();
 
   constructor({ edition = 'lite', sceneCount = 8 }: SimulatorOptions = {}) {
     this.edition = edition;
@@ -131,6 +164,42 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
       edition: this.edition,
       liveVersion: null,
       limits: { ...EDITION_LIMITS[this.edition] },
+      changes: [...CHANGE_KINDS],
+    });
+  }
+
+  // --- Remote Script 0.4 reads ---
+
+  getSessionSettings(): Promise<SessionSettings> {
+    return this.whenConnected(() => this.live.settings(this.playing));
+  }
+
+  getPerformanceReading(): Promise<PerformanceReading> {
+    // The simulator has no audio engine: no CPU and silent meters, never invented numbers.
+    return this.whenConnected(() => ({
+      liveCpu: { average: null, peak: null },
+      tracks: this.tracks.map((track) => ({
+        id: track.id,
+        left: 0,
+        right: 0,
+        playingSlot: null,
+        firedSlot: null,
+      })),
+      master: { left: 0, right: 0 },
+    }));
+  }
+
+  getTrackRouting(trackId: string): Promise<TrackRouting> {
+    return this.whenConnected(() => {
+      const track = this.findTrack(trackId);
+      return {
+        input: track.type === 'midi' ? 'All Ins' : 'Ext. In',
+        inputChannel: track.type === 'midi' ? 'All Channels' : '1',
+        output: 'Main',
+        monitoring: this.live.monitoringOf(track.id),
+        canBeArmed: true,
+        arm: track.arm,
+      };
     });
   }
 
@@ -385,6 +454,26 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
         return this.loadDevice(change);
       case 'set_device_parameter':
         return this.setParameter(change);
+      case 'set_time_signature':
+      case 'set_quantization':
+      case 'set_metronome':
+      case 'add_locator':
+        return this.live.apply(change);
+      case 'set_track_monitoring':
+        this.findTrack(change.trackId);
+        return this.live.apply(change);
+      case 'rename_scene':
+        this.sceneAt(change.sceneIndex);
+        this.scenes[change.sceneIndex] = change.name;
+        return { name: change.name };
+      case 'stop_track_clips':
+        this.findTrack(change.trackId);
+        return { stopped: true };
+      case 'stop_all':
+        this.playing = false;
+        return { stopped: true };
+      case 'capture_midi':
+        throw new StudioMateError('CONFLICT', 'Live has nothing to capture');
     }
   }
 
@@ -553,7 +642,7 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
       isPlaying: this.playing,
       isRecording: false,
       tempo: this.tempo,
-      timeSignature: { numerator: 4, denominator: 4 },
+      timeSignature: { ...this.live.timeSignature },
       songTimeBeats: this.songTime,
       loop: { ...this.loop },
     };

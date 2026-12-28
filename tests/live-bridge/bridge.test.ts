@@ -492,6 +492,92 @@ describe('pairing and signed changes (fake Live)', () => {
     expect((await adapter.getTransport(signal())).isPlaying).toBe(false);
   });
 
+  it('script 0.4: reads and applies the playing-live changes, and never deletes a locator', async () => {
+    const desktop = new Executor({
+      adapter,
+      policy: () => presetPolicy('assisted'),
+      proposals: new MemoryProposalStore(),
+      allowLiveWrites: true,
+    });
+    let n = 0;
+    const run = (operation: string, args: Record<string, unknown> = {}) =>
+      desktop.execute(
+        operation,
+        operation.startsWith('get_') ? args : { requestId: `live04-step-${++n}`, ...args },
+        undefined,
+        { preApproved: true },
+      );
+    const data = async (operation: string, args: Record<string, unknown> = {}) => {
+      const result = await run(operation, args);
+      if (!result.ok) throw new Error(`${operation}: ${JSON.stringify(result.error)}`);
+      return (result as { data: Record<string, unknown> }).data;
+    };
+
+    const capabilities = await adapter.getCapabilities(signal());
+    expect(capabilities.changes).toEqual(expect.arrayContaining(['stop_all', 'capture_midi']));
+    expect(await data('get_session_settings')).toMatchObject({
+      timeSignature: { numerator: 3, denominator: 4 },
+      launchQuantization: '1 bar',
+      metronome: false,
+      locators: [{ name: 'Intro', bar: 1 }],
+    });
+    expect(await data('get_performance_meters')).toMatchObject({
+      liveCpu: { average: 0.18, peak: 0.31 },
+      master: { left: 0.25 },
+    });
+
+    await data('set_time_signature', { numerator: 4, denominator: 4 });
+    expect((await adapter.getTransport(signal())).timeSignature).toEqual({
+      numerator: 4,
+      denominator: 4,
+    });
+    await data('set_launch_quantization', { value: '1/4' });
+    await data('set_record_quantization', { value: '1/16' });
+    await data('set_metronome', { enabled: true });
+    expect(await data('get_session_settings')).toMatchObject({
+      launchQuantization: '1/4',
+      recordQuantization: '1/16',
+      metronome: true,
+    });
+
+    // Bar 5 in 4/4 is beat 16; the song position is put back where it was.
+    expect(await data('add_locator', { bar: 5, name: 'Chorus' })).toMatchObject({
+      locators: [
+        { name: 'Intro', bar: 1 },
+        { name: 'Chorus', bar: 5 },
+      ],
+    });
+    expect((await adapter.getTransport(signal())).songTimeBeats).toBe(0);
+    // Live's call would delete the locator already there: refused before it is made.
+    expect(await run('add_locator', { bar: 1, name: 'Again' })).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' },
+    });
+    expect((await adapter.getSessionSettings(signal())).locators).toHaveLength(2);
+
+    await data('rename_scene', { sceneIndex: 1, name: 'Chorus' });
+    expect((await adapter.getLiveSet(signal())).sceneNames[1]).toBe('Chorus');
+    await data('set_track_monitoring', { trackId: 'live-1000', monitoring: 'in' });
+    expect(await data('get_track_routing', { trackId: 'live-1000' })).toMatchObject({
+      monitoring: 'in',
+    });
+    await data('stop_track_clips', { trackId: 'live-1000' });
+
+    // Capture MIDI needs an armed track (only into new Session clips).
+    const { tracks } = await adapter.listTracks(0, 20, signal());
+    for (const armed of tracks.filter((candidate) => candidate.arm === true)) {
+      await data('set_track_arm', { trackId: armed.id, armed: false });
+    }
+    expect(await run('capture_midi')).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    await data('set_track_arm', { trackId: 'live-1000', armed: true });
+    await data('capture_midi');
+
+    togglePlaying();
+    while (!(await adapter.getTransport(signal())).isPlaying) await sleep(20);
+    await data('stop_all_clips');
+    expect((await adapter.getTransport(signal())).isPlaying).toBe(false);
+  });
+
   it('refuses pairing on a read-only installation', async () => {
     await stop(fake, 'SIGKILL');
     fake = await startFakeLive('--read-only');
@@ -525,12 +611,19 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
     await waitFor(async () => !(await watcher.getTransport(signal())).isPlaying);
   }
 
-  /** The person opens another set in Live: the script starts again and forgets the key. */
+  /** The person opens another set in Live: a new script instance, in the same Live process. */
   async function openAnotherSet() {
     const before = await sessionId();
     fake.kill('SIGUSR2');
     await waitFor(async () => (await sessionId()) !== before);
     await stopTransport(); // the new set starts playing, like the first one
+  }
+
+  /** Live quits and opens again: a new process, so nothing of the old trust remains. */
+  async function restartLive() {
+    await stop(fake, 'SIGKILL');
+    fake = await startFakeLive();
+    await stopTransport();
   }
 
   async function pair() {
@@ -562,7 +655,7 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
     fake = await startFakeLive();
   });
 
-  it('the reported case: a set opened after pairing stops the plan before any step runs', async () => {
+  it('the reported case: another set keeps the pairing (0.3.1) but never the approval', async () => {
     expect(await desktop.status()).toMatchObject({ link: 'ready', paired: true });
     const plan = await desktop.proposePlan(
       'Sesión a 85 BPM: Piano',
@@ -575,39 +668,35 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
     expect(plan).toMatchObject({ ready: true, blocker: null });
 
     await openAnotherSet();
-    // The person approves the card they reviewed: Live is another session now.
+    expect(await readFile(statusBar(), 'utf8')).toContain('escritura conectada para este proyecto');
+    // The person approves the card they reviewed: it belonged to the old set.
     await expect(desktop.approvePlan(plan.id, plan.fingerprint)).rejects.toMatchObject({
-      code: 'NOT_PAIRED',
+      code: 'SESSION_CHANGED',
     });
     expect(await liveTempo()).toBe(93.5);
     expect(await desktop.status()).toMatchObject({
-      link: 'needs-pairing',
-      paired: false,
-      pairingLost: 'set-changed',
-    });
-    expect(desktop.getPlan(plan.id)).toMatchObject({
-      status: 'draft',
-      blocker: { code: 'NOT_PAIRED', reason: 'set-changed' },
-      review: { reason: 'session-changed' },
+      link: 'ready',
+      paired: true,
+      pairingLost: null,
     });
 
-    // Pairing again keeps the request: the same plan, checked for this set, approved again.
-    await pair();
+    // No code again: the same plan, checked for this set, approved again.
     const again = desktop.getPlan(plan.id);
     expect(again).toMatchObject({ status: 'draft', blocker: null, ready: true });
+    expect(again.review).toMatchObject({ reason: 'session-changed' });
     expect(again.fingerprint).not.toBe(plan.fingerprint);
-    await expect(desktop.approvePlan(plan.id, plan.fingerprint)).rejects.toMatchObject({
-      code: 'CONFLICT',
-    });
-    expect(await liveTempo()).toBe(93.5);
     expect(await desktop.approvePlan(plan.id, again.fingerprint)).toMatchObject({
       status: 'done',
     });
     expect(await liveTempo()).toBe(85);
   });
 
-  it('the chat keeps the request and says what to do in fixed words, never a guess', async () => {
-    await openAnotherSet();
+  it('asks for a new code after Live restarts, and the chat says so in fixed words', async () => {
+    await restartLive();
+    expect(await desktop.status()).toMatchObject({
+      link: 'needs-pairing',
+      pairingLost: 'live-restarted',
+    });
     let round = 0;
     const provider: ChatProvider = {
       id: 'ollama',
@@ -640,13 +729,21 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
       text: 'Prepara una sesión a 85 BPM con Piano y Bajo',
       turnId: 'turn-1',
     });
-    expect(turn.reply).toContain('Has cambiado de proyecto en Ableton');
+    expect(turn.reply).toContain('Ableton se ha reiniciado');
     expect(turn.reply).not.toMatch(/permiso/i);
     expect(round).toBe(1); // the turn ended on the plan: the model had nothing to explain
     expect(desktop.getPlan(turn.plans[0] ?? '')).toMatchObject({
       ready: true,
-      blocker: { code: 'NOT_PAIRED', reason: 'set-changed' },
+      blocker: { code: 'NOT_PAIRED', reason: 'live-restarted' },
     });
+  });
+
+  it('locking from the app ends the trust for every later set too', async () => {
+    await desktop.lockWrites();
+    await openAnotherSet();
+    expect(await watcher.sessionInfo(signal())).toMatchObject({ liveHasKey: false });
+    await desktop.unlockWrites();
+    expect(await desktop.status()).toMatchObject({ link: 'needs-pairing' });
   });
 
   it('notices the new set on its own and shows what changed in a waiting plan', async () => {
@@ -663,7 +760,7 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
     );
     await openAnotherSet();
     // What the interface polls: no action from the person is needed to see it.
-    expect(await desktop.status()).toMatchObject({ link: 'needs-pairing' });
+    expect(await desktop.status()).toMatchObject({ link: 'ready' });
     const reviewed = desktop.getPlan(plan.id);
     expect(reviewed.identity).not.toBe(plan.identity);
     expect(reviewed.review?.differences).toEqual([
@@ -711,9 +808,9 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
     expect(finished.status).toBe('partial');
     expect(finished.steps.map((step) => step.status)).toEqual(['done', 'failed', 'not-run']);
 
-    await expect.poll(async () => (await desktop.status()).link).toBe('needs-pairing');
+    // The pairing survives the new set (0.3.1); the old set's steps do not.
+    await expect.poll(async () => (await desktop.status()).link).toBe('ready');
     await stopTransport();
-    await pair();
     // The tempo was set in the old set: in this one it is not there, so it is planned again.
     const resumed = await desktop.resumePlan(plan.id);
     expect(resumed).toMatchObject({
@@ -757,6 +854,112 @@ describe('StudioMate Desktop follows Live across sets (fake Live)', () => {
     expect(resumed.steps.map((step) => step.id)).toEqual(['tempo']);
     expect((await desktop.approvePlan(resumed.id, resumed.fingerprint)).status).toBe('done');
     expect(await liveTempo()).toBe(77);
+  });
+});
+
+describe('long changes in Live: an instrument that takes seconds to load (fake Live)', () => {
+  let desktop: StudioSession;
+  let watcher: AbletonLiveAdapter;
+  const signal = () => AbortSignal.timeout(5_000);
+
+  beforeAll(async () => {
+    await stop(fake, 'SIGKILL');
+    fake = await startFakeLive('--slow-load');
+    watcher = new AbletonLiveAdapter(home);
+    if ((await watcher.getTransport(signal())).isPlaying) fake.kill('SIGUSR1');
+    desktop = new StudioSession({ directory: home });
+    await desktop.connect('ableton');
+    await desktop.setProfile('assisted');
+    await desktop.pairBegin();
+    await desktop.pairFinish(await codeShownInLive());
+  });
+
+  /**
+   * Asks for the status every 50 ms without waiting for the previous answer, like a header
+   * timer: a call sent just before the load waits for Live, the ones sent during it do not.
+   */
+  async function statusWhileBusy() {
+    const end = Date.now() + 5_000;
+    while (Date.now() < end) {
+      const asked = Date.now();
+      const found = await Promise.race([
+        desktop
+          .status()
+          .then((status) => (status.busy ? { status, ms: Date.now() - asked } : null)),
+        sleep(50).then(() => null),
+      ]);
+      if (found) {
+        expect(found.ms).toBeLessThan(50); // answered from memory, Live was not asked
+        return found.status;
+      }
+    }
+    throw new Error('Live never looked busy');
+  }
+
+  afterAll(async () => {
+    await desktop.disconnect();
+    watcher.close();
+    await stop(fake, 'SIGKILL');
+    fake = await startFakeLive();
+  });
+
+  it('shows Live as busy, waits instead of timing out, and finishes the plan', async () => {
+    await expect.poll(async () => (await watcher.getTransport(signal())).isPlaying).toBe(false);
+    const found = await watcher.searchLibrary('sounds', 'piano', 10, signal());
+    const grand = found.matches.find((match) => match.name === 'Grand Piano');
+    const plan = await desktop.proposePlan(
+      'Piano',
+      [
+        { id: 'piano', operation: 'create_midi_track', args: { name: 'Piano lento' } },
+        {
+          id: 'sound',
+          operation: 'load_instrument',
+          args: {
+            trackId: { $ref: 'piano.trackId' },
+            category: 'sounds',
+            path: grand?.path,
+            itemName: 'Grand Piano',
+          },
+        },
+      ],
+      'assistant',
+    );
+    const running = desktop.approvePlan(plan.id, plan.fingerprint);
+    // What the header polls while Live loads: busy, with the last status, without waiting.
+    const status = await statusWhileBusy();
+    expect(status).toMatchObject({ link: 'ready', busy: { kind: 'instrument' } });
+    // A read asked meanwhile waits for Live instead of failing.
+    expect(await desktop.execute('get_transport_state', {}, 'manual')).toMatchObject({ ok: true });
+    expect((await running).status).toBe('done');
+    expect((await desktop.status()).busy).toBeNull();
+  });
+
+  it('shows an effect being added as a device load, and ends idle', async () => {
+    const track = (await watcher.listTracks(0, 50, signal())).tracks.find(
+      (entry) => entry.name === 'Piano lento',
+    );
+    const found = await watcher.searchLibrary('audio_effects', 'reverb', 10, signal());
+    const reverb = found.matches.find((match) => match.name === 'Reverb');
+    const plan = await desktop.proposePlan(
+      'Reverb',
+      [
+        {
+          id: 'fx',
+          operation: 'insert_effect',
+          args: {
+            trackId: track?.id,
+            category: 'audio_effects',
+            path: reverb?.path,
+            itemName: 'Reverb',
+          },
+        },
+      ],
+      'assistant',
+    );
+    const running = desktop.approvePlan(plan.id, plan.fingerprint);
+    expect((await statusWhileBusy()).busy).toMatchObject({ kind: 'device' });
+    expect((await running).status).toBe('done');
+    expect((await desktop.status()).busy).toBeNull();
   });
 });
 

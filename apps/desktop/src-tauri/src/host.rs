@@ -37,10 +37,12 @@ fn with_credential(method: &str, params: &mut Value) {
 const METHODS: &[&str] = &[
     "status", "connect", "disconnect", "studio", "trackDetails", "pairBegin", "pairFinish",
     "getPolicy", "setProfile", "setRule", "setTrackLock", "grant", "revokeGrant", "lockWrites",
-    "unlockWrites", "execute", "proposals", "approve", "reject", "plans", "planEdit",
+    "unlockWrites",
+    "emergencyStop", "execute", "proposals", "approve", "reject", "plans", "planEdit",
     "planRefresh", "planApprove", "planResume", "planCancel", "history", "scriptStatus",
     "scriptInstall", "scriptUninstall", "scriptRestore", "connections", "assistantSettings", "providerUpdate",
     "providerSelect", "providerModels", "assistantSend", "assistantCancel", "assistantReset",
+    "performanceGet", "performanceSet", "localModelUnload",
 ];
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Value>>>>;

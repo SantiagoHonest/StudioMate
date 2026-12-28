@@ -12,6 +12,7 @@ import sys
 import uuid
 
 from .bridge import PROTOCOL_VERSION, BridgeError
+from .live_state import LiveState
 
 MAX_NAME = 128
 MAX_PAGE = 50
@@ -94,6 +95,7 @@ class Reader(object):
             "search": self.search,
             "probe": lambda _params: self.probe_report(include_browser=True),
         }
+        self._methods.update(LiveState(song, application, self._track_id).methods())
 
     def handle(self, method, params):
         action = self._methods.get(method) if isinstance(method, str) else None
@@ -113,6 +115,8 @@ class Reader(object):
             "sessionId": self._session_id,
             "liveVersion": None if None in parts else ".".join(str(part) for part in parts),
             "variant": _text(_call(application, "get_variant")) or None,
+            # 0.4: what this script can read; the entry point adds the changes it can make.
+            "reads": sorted(self._methods),
         }
 
     def overview(self):

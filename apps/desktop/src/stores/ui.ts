@@ -6,6 +6,7 @@ export type SettingsSection =
   | 'general'
   | 'ableton'
   | 'ai'
+  | 'performance'
   | 'permissions'
   | 'integrations'
   | 'controllers'

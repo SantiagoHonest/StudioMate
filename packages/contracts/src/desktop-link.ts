@@ -45,6 +45,13 @@ export const linkRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     id: z.string().max(64),
     client: z.string().max(64),
+    kind: z.literal('workflow'),
+    workflow: z.string().max(64),
+    args: z.record(z.string(), z.unknown()),
+  }),
+  z.strictObject({
+    id: z.string().max(64),
+    client: z.string().max(64),
     kind: z.literal('status'),
     requestId: z.string().max(128),
   }),

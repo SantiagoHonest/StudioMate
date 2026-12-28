@@ -1,4 +1,4 @@
-import type { MidiNote } from './live.js';
+import type { LaunchQuantization, MidiNote, MonitoringState, RecordQuantization } from './live.js';
 
 /**
  * Every change an adapter can apply, as a closed list. There is no generic "set property"
@@ -77,7 +77,31 @@ export type ChangeRequest =
       parameterIndex: number;
       value: number;
       parameterName: string;
-    };
+    }
+  // --- Remote Script 0.4: playing live ---
+  | { kind: 'set_time_signature'; numerator: number; denominator: 1 | 2 | 4 | 8 | 16 }
+  | { kind: 'set_quantization'; target: 'launch'; value: LaunchQuantization }
+  | { kind: 'set_quantization'; target: 'record'; value: RecordQuantization }
+  | { kind: 'set_metronome'; enabled: boolean }
+  | { kind: 'add_locator'; timeBeats: number; name?: string | undefined }
+  | { kind: 'rename_scene'; sceneIndex: number; name: string }
+  | { kind: 'stop_track_clips'; trackId: string }
+  | { kind: 'stop_all' }
+  | { kind: 'set_track_monitoring'; trackId: string; monitoring: MonitoringState }
+  | { kind: 'capture_midi' };
+
+/** Change kinds that need Remote Script 0.4: older scripts answer them as unknown. */
+export const SCRIPT_04_CHANGES = [
+  'set_time_signature',
+  'set_quantization',
+  'set_metronome',
+  'add_locator',
+  'rename_scene',
+  'stop_track_clips',
+  'stop_all',
+  'set_track_monitoring',
+  'capture_midi',
+] as const satisfies readonly ChangeRequest['kind'][];
 
 export type ChangeKind = ChangeRequest['kind'];
 

@@ -1,5 +1,10 @@
 import * as z from 'zod/v4';
-import { BROWSER_CATEGORIES } from './live.js';
+import {
+  BROWSER_CATEGORIES,
+  LAUNCH_QUANTIZATIONS,
+  MONITORING_STATES,
+  RECORD_QUANTIZATIONS,
+} from './live.js';
 
 /** What an operation does to the user's work; permission modes are defined over these. */
 export type Effect = 'read' | 'create' | 'modify' | 'destructive' | 'administrative';
@@ -454,6 +459,178 @@ export const OPERATIONS = {
       db: z.number().min(-70).max(0),
     }),
   },
+
+  // --- Playing live (Remote Script 0.4) ---
+  get_session_settings: read(
+    'Get session settings',
+    'Time signature, launch and record quantization, metronome, recording state, whether Capture MIDI has notes, and the locators (in bars). Needs Remote Script 0.4.',
+    z.strictObject({}),
+    'transport',
+  ),
+  get_performance_meters: read(
+    'Get Live CPU and meters',
+    "Live's own CPU meter (as its toolbar shows it), output meters per track and master, and which clip plays on each track. Needs Remote Script 0.4.",
+    z.strictObject({}),
+    'transport',
+  ),
+  get_track_routing: read(
+    'Get track routing',
+    'Input, input channel, output and monitoring (in / auto / off) of one track. Needs Remote Script 0.4.',
+    z.strictObject({ trackId }),
+    'tracks',
+  ),
+  set_time_signature: {
+    effect: 'modify',
+    category: 'transport',
+    title: 'Set time signature',
+    description:
+      'Sets the time signature of the set (e.g. 3/4, 6/8). Requires transport stopped. Needs Remote Script 0.4.',
+    input: z.strictObject({
+      requestId,
+      numerator: z.int().min(1).max(99),
+      denominator: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]),
+    }),
+  },
+  set_launch_quantization: {
+    effect: 'modify',
+    category: 'transport',
+    title: 'Set launch quantization',
+    description:
+      'When launched clips start: "1 bar" waits for the next bar, "none" starts at once. Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, value: z.enum(LAUNCH_QUANTIZATIONS) }),
+  },
+  set_record_quantization: {
+    effect: 'modify',
+    category: 'transport',
+    title: 'Set record quantization',
+    description:
+      'Quantization Live applies to MIDI while recording ("none" keeps the timing played). Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, value: z.enum(RECORD_QUANTIZATIONS) }),
+  },
+  set_metronome: {
+    effect: 'modify',
+    category: 'transport',
+    title: 'Metronome',
+    description: 'Turns the metronome on or off. Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, enabled: z.boolean() }),
+  },
+  add_locator: {
+    effect: 'create',
+    category: 'session',
+    title: 'Add locator',
+    description:
+      'Adds a named Arrangement locator at the start of a bar (1-based). Never moves or deletes existing locators. Requires transport stopped. Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, bar: z.int().min(1).max(9999), name: name.optional() }),
+  },
+  rename_scene: {
+    effect: 'modify',
+    category: 'tracks',
+    title: 'Rename scene',
+    description: 'Renames one scene. Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, sceneIndex, name }),
+  },
+  stop_track_clips: {
+    effect: 'modify',
+    category: 'transport',
+    title: 'Stop track clips',
+    description:
+      'Stops the clip playing on one track (with launch quantization). Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, trackId }),
+  },
+  stop_all_clips: {
+    effect: 'modify',
+    category: 'transport',
+    title: 'Stop everything',
+    description:
+      'Emergency stop: stops every clip at once and the transport. Allowed while recording. Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId }),
+  },
+  set_track_monitoring: {
+    effect: 'modify',
+    category: 'tracks',
+    title: 'Set track monitoring',
+    description:
+      'Monitoring of one track: "in" always hears the input, "auto" when armed, "off" never. Needs Remote Script 0.4.',
+    input: z.strictObject({ requestId, trackId, monitoring: z.enum(MONITORING_STATES) }),
+  },
+  capture_midi: {
+    effect: 'create',
+    category: 'clips',
+    title: 'Capture MIDI',
+    description:
+      "Turns what was just played on armed MIDI tracks into a new Session clip (Live's Capture MIDI). Refused while an armed track plays a clip. Needs Remote Script 0.4.",
+    input: z.strictObject({ requestId }),
+  },
 } as const satisfies Record<string, OperationDefinition>;
 
 export type OperationName = keyof typeof OPERATIONS;
+
+/**
+ * How long Live may take, by kind of work. A query answers at once; loading an instrument or a
+ * preset keeps Live's main thread busy for seconds. A real disconnection is reported at once by
+ * the socket, whatever the class.
+ */
+export const TIMINGS = {
+  query: 5_000,
+  musical: 8_000,
+  structure: 12_000,
+  'device-create': 20_000,
+  'instrument-load': 30_000,
+  'preset-load': 45_000,
+  long: 60_000,
+} as const;
+export type Timing = keyof typeof TIMINGS;
+
+const TIMING_OF: Partial<Record<OperationName, Timing>> = {
+  create_midi_track: 'structure',
+  create_audio_track: 'structure',
+  create_scene: 'structure',
+  duplicate_scene: 'structure',
+  duplicate_clip: 'structure',
+  transform_clip_copy: 'structure',
+  insert_effect: 'device-create',
+  load_instrument: 'instrument-load',
+  set_time_signature: 'structure',
+  add_locator: 'structure',
+  capture_midi: 'structure',
+};
+
+/** The timing class of one request; presets and kits load samples, so they wait longest. */
+export function timingOf(operation: OperationName, input: Record<string, unknown> = {}): Timing {
+  if (OPERATIONS[operation].effect === 'read') return 'query';
+  if (operation === 'load_instrument' && input.category !== 'instruments') return 'preset-load';
+  return TIMING_OF[operation] ?? 'musical';
+}
+
+/** Changes that keep Live's main thread busy long enough to hold other requests back. */
+export const isBlockingTiming = (timing: Timing): boolean =>
+  timing === 'device-create' ||
+  timing === 'instrument-load' ||
+  timing === 'preset-load' ||
+  timing === 'long';
+
+/** Operations that need Remote Script 0.4 (an older script does not know them). */
+export const SCRIPT_04_OPERATIONS: readonly OperationName[] = [
+  'get_session_settings',
+  'get_performance_meters',
+  'get_track_routing',
+  'set_time_signature',
+  'set_launch_quantization',
+  'set_record_quantization',
+  'set_metronome',
+  'add_locator',
+  'rename_scene',
+  'stop_track_clips',
+  'stop_all_clips',
+  'set_track_monitoring',
+  'capture_midi',
+];
+
+/**
+ * Whether an operation can run with the connected adapter: `changes` is what it reported in
+ * its capabilities (`null` means a Remote Script older than 0.4).
+ */
+export const isOperationAvailable = (
+  operation: OperationName,
+  changes: readonly string[] | null | undefined,
+): boolean => !SCRIPT_04_OPERATIONS.includes(operation) || (changes !== null && changes !== undefined);

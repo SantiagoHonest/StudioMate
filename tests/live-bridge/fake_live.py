@@ -79,6 +79,12 @@ def track(ptr, name, midi, devices, slots):
         arm=False,
         can_be_armed=True,
         mixer_device=mixer(),
+        current_monitoring_state=1,
+        playing_slot_index=-1,
+        fired_slot_index=-1,
+        output_meter_left=0.0,
+        output_meter_right=0.0,
+        stop_all_clips=lambda: None,
     )
 
 
@@ -122,6 +128,7 @@ class Song(Obj):
 
     next_ptr = 40960
     undo_steps = 0
+    captured = []
 
     def begin_undo_step(self):
         self.undo_steps += 1
@@ -157,6 +164,21 @@ class Song(Obj):
     def stop_playing(self):
         self.is_playing = False
 
+    def stop_all_clips(self, quantized=True):
+        for each in self.tracks:
+            each.playing_slot_index = -1
+
+    def set_or_delete_cue(self):
+        """Live adds a locator at the song position, or deletes the one already there."""
+        for cue in self.cue_points:
+            if abs(cue.time - self.current_song_time) < 0.001:
+                self.cue_points.remove(cue)
+                return
+        self.cue_points.append(Obj(name="", time=self.current_song_time))
+
+    def capture_midi(self, destination=0):
+        Song.captured.append(destination)
+
 
 class Scene(Obj):
     fired = 0
@@ -165,8 +187,13 @@ class Scene(Obj):
         Scene.fired += 1
 
 
+# Real Live blocks its main thread while it loads a heavy instrument (seconds, for a piano).
+SLOW_LOAD_SECONDS = 1.5 if "--slow-load" in sys.argv else 0
+
+
 class Browser(Obj):
     def load_item(self, item):
+        time.sleep(SLOW_LOAD_SECONDS)
         selected = self.song().view.selected_track
         kind = 1 if item.kind == "instrument" else 2
         selected.devices.append(device(item.name, kind, [Param(name="Dry/Wet", value=0.5, min=0.0,
@@ -192,6 +219,8 @@ def build_song():
         master_track=Obj(
             _live_ptr=12288,
             name="Main",
+            output_meter_left=0.25,
+            output_meter_right=0.2,
             devices=[device("Rack", 2, chains=[chain])],
         ),
         tempo=93.5,
@@ -199,6 +228,11 @@ def build_song():
         signature_denominator=4,
         is_playing=True,
         current_song_time=0.0,
+        cue_points=[Obj(name="Intro", time=0.0)],
+        clip_trigger_quantization=4,
+        midi_recording_quantization=0,
+        metronome=False,
+        can_capture_midi=True,
         loop=False,
         loop_start=0.0,
         loop_length=16.0,
@@ -227,6 +261,8 @@ class ControlSurface(object):
             get_minor_version=lambda: 4,
             get_bugfix_version=lambda: 0,
             get_variant=lambda: "Lite",
+            average_process_usage=0.18,
+            peak_process_usage=0.31,
             browser=browser,
         )
 

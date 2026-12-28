@@ -26,12 +26,16 @@ export interface ChatRequest {
   signal: AbortSignal;
   /** Text as it streams; tool calls arrive whole at the end. */
   onDelta?: (text: string) => void;
+  /** Local models only: CPU threads and how long to stay loaded (0 = unload after). */
+  local?: { threads: number | null; keepAlive: number | null } | undefined;
 }
 
 export interface ChatProvider {
   readonly id: ProviderId;
   models(signal: AbortSignal): Promise<string[]>;
   chat(request: ChatRequest): Promise<{ content: string; toolCalls: ToolCall[] }>;
+  /** Local models only: frees the model's memory now. */
+  unload?(model: string, signal: AbortSignal): Promise<void>;
 }
 
 export const PROVIDER_IDS = ['ollama', 'openai', 'anthropic', 'compatible'] as const;
@@ -57,7 +61,18 @@ export class OllamaProvider implements ChatProvider {
     return (body.models ?? []).map((model) => model.name).sort();
   }
 
-  async chat({ model, messages, tools, signal, onDelta }: ChatRequest) {
+  /** Ollama unloads a model when asked to keep it alive for 0 seconds. */
+  async unload(model: string, signal: AbortSignal): Promise<void> {
+    const response = await send({
+      base: ENDPOINTS.ollama,
+      path: '/api/generate',
+      signal,
+      body: { model, keep_alive: 0 },
+    });
+    await response.body?.cancel();
+  }
+
+  async chat({ model, messages, tools, signal, onDelta, local }: ChatRequest) {
     const response = await send({
       base: ENDPOINTS.ollama,
       path: '/api/chat',
@@ -66,7 +81,14 @@ export class OllamaProvider implements ChatProvider {
         model,
         stream: true,
         think: false,
-        options: { num_ctx: 8192, temperature: 0 },
+        ...(local?.keepAlive === null || local?.keepAlive === undefined
+          ? {}
+          : { keep_alive: local.keepAlive }),
+        options: {
+          num_ctx: 8192,
+          temperature: 0,
+          ...(local?.threads ? { num_thread: local.threads } : {}),
+        },
         messages: messages.map((message) => {
           if (message.role === 'tool') {
             return { role: 'tool', tool_name: message.name, content: message.content };

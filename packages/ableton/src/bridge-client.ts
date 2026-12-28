@@ -33,6 +33,12 @@ const BRIDGE_ERRORS: Record<string, ErrorCode> = {
   LIMIT: 'LIMIT_EXCEEDED',
 };
 
+interface Blocking {
+  label: string;
+  since: number;
+  done: Promise<void>;
+}
+
 interface Pending {
   resolve: (result: unknown) => void;
   reject: (error: StudioMateError) => void;
@@ -45,19 +51,83 @@ export class BridgeClient {
   private readonly pending = new Map<string, Pending>();
   /** Time the last request spent inside Live's main thread, as measured by the script. */
   lastElapsedMs: number | null = null;
+  /** A long change Live is doing now (loading an instrument…), if any. */
+  private blocking: Blocking | null = null;
 
   constructor(private readonly directory: string) {}
 
+  /** What keeps Live busy right now, so callers can wait or show it instead of failing. */
+  get busyWith(): { label: string; since: number } | null {
+    return this.blocking ? { label: this.blocking.label, since: this.blocking.since } : null;
+  }
+
+  /** Resolves when no long change is running (at once if none is). */
+  whenIdle(): Promise<void> {
+    return this.blocking?.done ?? Promise.resolve();
+  }
+
+  /**
+   * Sends one request. With `blocking`, the request is a long change: while it runs, other
+   * requests wait here instead of queueing behind it inside Live, and if their own time runs
+   * out first they fail with LIVE_BUSY (nothing went wrong) rather than TIMEOUT.
+   */
   async request<S extends z.ZodType>(
     method: string,
     params: Record<string, unknown>,
     schema: S,
     signal: AbortSignal,
+    options: { blocking?: string } = {},
   ): Promise<z.output<S>> {
-    const token = await this.readToken();
-    const socket = await this.connect();
-    signal.throwIfAborted();
+    if (!options.blocking) {
+      await this.waitForIdle(signal);
+      const socket = await this.connect();
+      signal.throwIfAborted();
+      return this.send(method, params, schema, signal, await this.readToken(), socket);
+    }
+    // Marked busy before any await, so a read sent right after already waits.
+    let finish = (): void => undefined;
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    this.blocking = { label: options.blocking, since: Date.now(), done };
+    try {
+      const token = await this.readToken();
+      const socket = await this.connect();
+      signal.throwIfAborted();
+      return await this.send(method, params, schema, signal, token, socket);
+    } finally {
+      this.blocking = null;
+      finish();
+    }
+  }
 
+  private async waitForIdle(signal: AbortSignal): Promise<void> {
+    while (this.blocking) {
+      const { label, done } = this.blocking;
+      let onAbort = (): void => undefined;
+      const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          reject(new StudioMateError('LIVE_BUSY', `Ableton is busy: ${label}`));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      });
+      try {
+        await Promise.race([done, aborted]);
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+      }
+    }
+  }
+
+  private async send<S extends z.ZodType>(
+    method: string,
+    params: Record<string, unknown>,
+    schema: S,
+    signal: AbortSignal,
+    token: string,
+    socket: Socket,
+  ): Promise<z.output<S>> {
     const id = randomUUID();
     const result = await new Promise<unknown>((resolve, reject) => {
       const abort = (): void => {

@@ -20,6 +20,7 @@ const EMPTY_STATUS: Status = {
   pairingLost: null,
   readOnlyReason: null,
   error: null,
+  busy: null,
 };
 
 /**
@@ -94,6 +95,13 @@ export const useStudioStore = defineStore('studio', () => {
     return done;
   }
 
+  /** «Parar todo»: the press is the approval; the host stops every clip and the transport. */
+  async function emergencyStop(): Promise<boolean> {
+    const done = (await request('emergencyStop')) !== null;
+    await refreshStudio();
+    return done;
+  }
+
   async function scriptAction(
     method: 'scriptInstall' | 'scriptUninstall' | 'scriptRestore',
     params: Record<string, unknown> = {},
@@ -118,6 +126,7 @@ export const useStudioStore = defineStore('studio', () => {
     needsPairing,
     refreshStatus,
     refreshStudio,
+    emergencyStop,
     refreshScript,
     refreshHistory,
     connect,

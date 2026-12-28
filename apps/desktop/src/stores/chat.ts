@@ -20,6 +20,8 @@ export type ChatItem =
       activity: AssistantTurn['activity'];
       cancelled: boolean;
       failed: boolean;
+      /** Performance mode held the local model back: the text to send again on request. */
+      deferredText?: string | null;
     }
   /** Cards show the trusted process's own objects, looked up by id. */
   | { kind: 'proposal'; id: string; requestId: string }
@@ -96,7 +98,7 @@ export const useChatStore = defineStore('chat', () => {
     if (last?.kind === 'assistant') last.text += text;
   }
 
-  async function send(text: string, trackName: string | null): Promise<void> {
+  async function send(text: string, trackName: string | null, force = false): Promise<void> {
     const clean = text.trim();
     if (!clean || sending.value || !model.value) return;
     sending.value = true;
@@ -120,6 +122,7 @@ export const useChatStore = defineStore('chat', () => {
       text: clean,
       turnId,
       trackId: contextTrackId.value,
+      ...(force ? { force: true } : {}),
     });
     streamingTurn = null;
     const item = conversation.value.items.find((entry) => entry.id === turnId);
@@ -129,6 +132,7 @@ export const useChatStore = defineStore('chat', () => {
         item.text = turn.reply;
         item.activity = turn.activity;
         item.cancelled = turn.cancelled;
+        item.deferredText = turn.deferred ? clean : null;
       } else {
         item.failed = true;
       }
@@ -136,6 +140,20 @@ export const useChatStore = defineStore('chat', () => {
     for (const id of turn?.proposals ?? []) showProposal(id);
     for (const id of turn?.plans ?? []) showPlan(id);
     sending.value = false;
+  }
+
+  /** "Responder igualmente": the held message goes to the local model even while Live plays. */
+  async function answerAnyway(itemId: string): Promise<void> {
+    const items = conversation.value.items;
+    const index = items.findIndex((entry) => entry.id === itemId);
+    const item = items[index];
+    if (item?.kind !== 'assistant' || !item.deferredText) return;
+    const previous = items[index - 1];
+    const trackName = previous?.kind === 'user' ? previous.trackName : null;
+    const text = item.deferredText;
+    // The held exchange is replaced by the real one.
+    items.splice(previous?.kind === 'user' ? index - 1 : index, previous?.kind === 'user' ? 2 : 1);
+    await send(text, trackName, true);
   }
 
   async function cancel(): Promise<void> {
@@ -232,6 +250,7 @@ export const useChatStore = defineStore('chat', () => {
     model,
     isEmpty,
     send,
+    answerAnyway,
     cancel,
     startNew,
     reopen,

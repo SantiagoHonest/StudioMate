@@ -9,6 +9,7 @@ import {
   type LinkRequest,
   type LinkResponse,
 } from '@studiomate/contracts';
+import type { Plan } from '@studiomate/core';
 import type { StudioSession } from './session.js';
 
 /** Open connections at once; each MCP process keeps at most 2, so several clients fit. */
@@ -111,19 +112,34 @@ export class ExternalServer {
           'external',
           client,
         );
-        return {
-          planId: plan.id,
-          status: 'waiting for the person to review and approve it in StudioMate Desktop',
-          ready: plan.ready,
-          // Only the code: StudioMate Desktop shows the person what to do.
-          blocker: plan.blocker?.code ?? null,
-          steps: plan.steps.map(({ id, operation, issues }) => ({ id, operation, issues })),
-        };
+        return planAnswer(plan);
+      }
+      case 'workflow': {
+        const outcome = await this.session.proposeWorkflow(
+          request.workflow,
+          request.args,
+          'external',
+          client,
+        );
+        if (outcome.kind === 'read') return { ok: true, data: outcome.result };
+        return { ...planAnswer(outcome.plan), facts: outcome.facts };
       }
       case 'status':
         return this.session.requestStatus(request.requestId);
     }
   }
+}
+
+/** What an external client learns about a proposed plan: never how to approve it. */
+function planAnswer(plan: Plan) {
+  return {
+    planId: plan.id,
+    status: 'waiting for the person to review and approve it in StudioMate Desktop',
+    ready: plan.ready,
+    // Only the code: StudioMate Desktop shows the person what to do.
+    blocker: plan.blocker?.code ?? null,
+    steps: plan.steps.map(({ id, operation, issues }) => ({ id, operation, issues })),
+  };
 }
 
 function busyAnswer(line: string): LinkResponse | null {

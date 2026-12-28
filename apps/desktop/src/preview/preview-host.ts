@@ -386,6 +386,7 @@ export function createPreviewHost(state: PreviewState): HostTransport {
     shareLevels: ['minimal', 'names', 'full'],
   };
 
+  const performance = { enabled: false, localThreads: 4 as number | null, unloadAfterReply: false };
   const handlers: Record<string, (params: Record<string, unknown>) => unknown> = {
     status,
     connect: () => status(),
@@ -418,6 +419,10 @@ export function createPreviewHost(state: PreviewState): HostTransport {
     unlockWrites: () => {
       writesLocked = false;
       return policy();
+    },
+    emergencyStop: () => {
+      studio.transport.isPlaying = false;
+      return { stopped: true, operation: 'stop_all_clips' };
     },
     grant: () => policy(),
     revokeGrant: () => policy(),
@@ -522,6 +527,13 @@ export function createPreviewHost(state: PreviewState): HostTransport {
     },
     assistantCancel: () => null,
     assistantReset: () => null,
+    performanceGet: () => performance,
+    performanceSet: (change) => {
+      Object.assign(performance, change);
+      emit('performance');
+      return performance;
+    },
+    localModelUnload: () => null,
   };
 
   return {

@@ -51,6 +51,7 @@ function forwardEvents(session: StudioSession): void {
   session.events.on('policy', () => write('policy'));
   session.events.on('connection', () => write('connection'));
   session.events.on('external', (data) => write('external', data));
+  session.events.on('performance', () => write('performance'));
   session.events.on('assistant.delta', (data) => write('assistant.delta', data));
 }
 

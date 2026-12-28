@@ -18,7 +18,7 @@ try:
 except ImportError:  # read-only installation
     Writer = None
 
-SCRIPT_VERSION = "0.3.0"
+SCRIPT_VERSION = "0.4.0"
 
 # update_display runs about every 100 ms: retry a failed start every 2 seconds.
 RETRY_TICKS = 20
@@ -65,6 +65,7 @@ class StudioMateProbe(ControlSurface):
                 result["writes"] = self._writer is not None
                 # Not secret: lets the app see that Live forgot its key (lock, reload).
                 result["keyId"] = None if self._writer is None else self._writer.key_id()
+                result["changes"] = [] if self._writer is None else self._writer.change_names()
             return result
         if self._writer is None:
             raise BridgeError("UNSUPPORTED", "This installation is read-only")
@@ -101,7 +102,8 @@ class StudioMateProbe(ControlSurface):
 
     def disconnect(self):
         if self._writer is not None:
-            self._writer.lock()
+            # Not a lock: another set may take over the trust within seconds (see writer.py).
+            self._writer.release()
         if self._bridge is not None:
             self._bridge.close()
             self._bridge = None

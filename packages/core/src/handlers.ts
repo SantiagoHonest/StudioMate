@@ -1,5 +1,7 @@
 import {
   OPERATIONS,
+  StudioMateError,
+  isOperationAvailable,
   type AbletonAdapter,
   type OperationName,
   type TrackSummary,
@@ -9,6 +11,7 @@ import { decide, WRITE_OPERATIONS, type Policy, type WriteOperation } from './po
 import { applyWrite } from './write-specs.js';
 import { beatsPerBar, beatsToBars, formatPosition, noteName } from './music.js';
 import { sanitizeName } from './sanitize.js';
+import { NEEDS_SCRIPT_04, sessionSettings, trackRouting } from './write-specs-live.js';
 
 export interface HandlerContext {
   adapter: AbletonAdapter;
@@ -62,12 +65,20 @@ export const handlers: Handlers = {
 
   async get_capabilities(_input, { adapter, mode, policy, allowLiveWrites, signal }) {
     const target = adapter.info.kind;
+    const capabilities = await adapter.getCapabilities(signal);
     const operations = Object.entries(OPERATIONS).map(([name, { effect }]) => {
       const rule = decide(policy, { operation: name as OperationName, target }).rule;
       const reachable = effect === 'read' || target === 'simulator' || allowLiveWrites;
-      return { name, allowed: reachable && rule !== 'block', needsApproval: rule === 'ask' };
+      const available = isOperationAvailable(name as OperationName, capabilities.changes);
+      return {
+        name,
+        allowed: reachable && available && rule !== 'block',
+        needsApproval: rule === 'ask',
+        ...(available ? {} : { needsScriptUpdate: true }),
+      };
     });
-    return { ...(await adapter.getCapabilities(signal)), permissionMode: mode, operations };
+    const { changes: _changes, ...summary } = capabilities;
+    return { ...summary, permissionMode: mode, operations };
   },
 
   get_live_set: (_input, context) => readLiveSet(context),
@@ -121,6 +132,28 @@ export const handlers: Handlers = {
   },
 
   get_transport_state: (_input, { adapter, signal }) => adapter.getTransport(signal),
+
+  async get_session_settings(_input, context) {
+    const [settings, { timeSignature }] = await Promise.all([
+      sessionSettings(context),
+      context.adapter.getTransport(context.signal),
+    ]);
+    // Locators in bars, like everything else the model sees.
+    const locators = settings.locators.map((locator) => ({
+      name: sanitizeName(locator.name),
+      bar: locator.timeBeats === null ? null : beatsToBars(locator.timeBeats, timeSignature) + 1,
+    }));
+    return { ...settings, locators };
+  },
+
+  async get_performance_meters(_input, { adapter, signal }) {
+    if (!adapter.getPerformanceReading) {
+      throw new StudioMateError('UNSUPPORTED', NEEDS_SCRIPT_04);
+    }
+    return adapter.getPerformanceReading(signal);
+  },
+
+  get_track_routing: ({ trackId }, context) => trackRouting(trackId, context),
 
   async get_song_position(_input, { adapter, signal }) {
     const { isPlaying, songTimeBeats, loop, timeSignature, tempo } =

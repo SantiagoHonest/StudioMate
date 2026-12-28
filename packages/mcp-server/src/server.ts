@@ -4,6 +4,9 @@ import {
   planInputSchema,
   requestStatusSchema,
   StudioMateError,
+  WORKFLOWS,
+  type WorkflowDeclaration,
+  type WorkflowName,
   type OperationDefinition,
   type OperationName,
 } from '@studiomate/contracts';
@@ -28,7 +31,14 @@ const DESKTOP_INSTRUCTIONS = [
   'NOT_PAIRED, WRITES_LOCKED and SESSION_CHANGED are shown to the person in StudioMate Desktop',
   'with what to do: tell them to look at the app; do not guess other causes.',
   'A plan with a "blocker" waits for the person to fix it there; then it can be approved.',
+  'For chord progressions, beats, humanizing, variations or a lighter scene prefer the workflow',
+  'tools (prepare_*, create_*, humanize_clip): give flat values (track name, scene number as',
+  'shown in Live, key…) and StudioMate computes every note; they never overwrite material.',
+  'analyze_clip, compare_clips and inspect_signal_chain only read.',
 ].join(' ');
+
+/** Reported to MCP clients: 0.3 adds workflows through StudioMate Desktop. */
+export const MCP_VERSION = '0.3.0';
 
 /** Runs one operation: the local executor, or StudioMate Desktop through its socket. */
 export type Runner = (name: OperationName, args: unknown, signal: AbortSignal) => Promise<unknown>;
@@ -65,7 +75,7 @@ export function desktopRunner(link: DesktopLink): Runner {
 /** Maps each operation to an MCP tool. All rules live in the executor or in Desktop. */
 export function createServer(run: Runner, link?: DesktopLink): McpServer {
   const server = new McpServer(
-    { name: 'studiomate', version: '0.2.0' },
+    { name: 'studiomate', version: MCP_VERSION },
     { instructions: link ? `${INSTRUCTIONS} ${DESKTOP_INSTRUCTIONS}` : INSTRUCTIONS },
   );
 
@@ -119,6 +129,33 @@ function registerDesktopTools(server: McpServer, link: DesktopLink): void {
       }
     },
   );
+  for (const name of Object.keys(WORKFLOWS) as WorkflowName[]) {
+    const { title, description, input, kind }: WorkflowDeclaration = WORKFLOWS[name];
+    server.registerTool(
+      name,
+      {
+        title,
+        description,
+        inputSchema: input,
+        annotations: {
+          readOnlyHint: kind === 'read',
+          destructiveHint: false,
+          openWorldHint: false,
+        },
+      },
+      async (args: unknown, context) => {
+        try {
+          const result = await link.request(
+            { kind: 'workflow', workflow: name, args: (args ?? {}) as Record<string, unknown> },
+            context.mcpReq.signal,
+          );
+          return text(result, false);
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    );
+  }
   server.registerTool(
     'get_request_status',
     {

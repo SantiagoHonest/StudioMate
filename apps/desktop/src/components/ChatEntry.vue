@@ -36,6 +36,11 @@ const failure = computed(() =>
       {{ item.activity.length ? t('chat.working') : t('chat.thinking') }}
     </p>
     <p v-if="item.cancelled" class="small muted">{{ t('chat.cancelled') }}</p>
+    <div v-if="item.deferredText" class="row">
+      <button type="button" class="small" @click="emit('action', `answerAnyway:${item.id}`)">
+        {{ t('chat.answerAnyway') }}
+      </button>
+    </div>
     <div v-if="failure" class="failure" role="alert">
       <p>{{ failure.text }}</p>
       <div class="row">

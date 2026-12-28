@@ -9,3 +9,4 @@ export * from './providers.js';
 export * from './policy-store.js';
 export * from './protocol.js';
 export * from './session.js';
+export * from './performance.js';

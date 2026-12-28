@@ -29,6 +29,9 @@ importers:
       '@studiomate/mcp-server':
         specifier: workspace:*
         version: link:packages/mcp-server
+      '@studiomate/music':
+        specifier: workspace:*
+        version: link:packages/music
       '@studiomate/simulator':
         specifier: workspace:*
         version: link:packages/simulator
@@ -129,6 +132,9 @@ importers:
       '@studiomate/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@studiomate/music':
+        specifier: workspace:*
+        version: link:../music
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -171,6 +177,8 @@ importers:
       '@studiomate/simulator':
         specifier: workspace:*
         version: link:../simulator
+
+  packages/music: {}
 
   packages/simulator:
     dependencies:

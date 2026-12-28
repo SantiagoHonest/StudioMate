@@ -54,6 +54,11 @@ export interface PlanStep {
   result?: unknown;
   /** The exact arguments the step ran with (references resolved), to check it later. */
   applied?: Record<string, unknown> | undefined;
+  /**
+   * A step whose answer never came: true if Live confirmed it was applied, false if not,
+   * null if nobody could tell. Never repeated blindly.
+   */
+  reconciled?: boolean | null | undefined;
 }
 
 export type PlanStatus =
@@ -126,9 +131,12 @@ function refsOf(args: Record<string, unknown>): { key: string; step: string; out
   });
 }
 
-/** Placeholder ids let a step with references pass its schema before the reference exists. */
-const placeholder = (output: string, step: string) =>
-  output === 'trackId' ? `planned-${step}`.slice(0, 64) : 0;
+/**
+ * Placeholder values let a step with references pass its schema before the reference exists:
+ * a planned track id, or the index the planned scene will have (new scenes go at the end).
+ */
+const placeholder = (output: string, step: string, plannedScenes: Map<string, number>) =>
+  output === 'trackId' ? `planned-${step}`.slice(0, 64) : (plannedScenes.get(step) ?? 0);
 
 export async function buildPlan(
   goal: string,
@@ -244,6 +252,8 @@ export async function validatePlan(plan: Plan, context: PlanContext): Promise<Pl
     usedSlots: new Map<string, Set<number>>(),
     plannedTracks: new Map<string, { type: 'midi' | 'audio'; hasInstrument: boolean }>(),
     plannedClips: new Map<string, PlannedClip>(),
+    /** Index each create_scene step will give its scene. */
+    plannedScenes: new Map<string, number>(),
   };
   const resources = {
     newTracks: 0,
@@ -269,7 +279,9 @@ export async function validatePlan(plan: Plan, context: PlanContext): Promise<Pl
     }
     const resolved = {
       ...step.args,
-      ...Object.fromEntries(refs.map((ref) => [ref.key, placeholder(ref.output, ref.step)])),
+      ...Object.fromEntries(
+        refs.map((ref) => [ref.key, placeholder(ref.output, ref.step, state.plannedScenes)]),
+      ),
       requestId: 'plan-validation-0000',
     };
     const parsed = OPERATIONS[step.operation].input.safeParse(resolved);
@@ -412,6 +424,7 @@ function simulateStep(
     usedSlots: Map<string, Set<number>>;
     plannedTracks: Map<string, { type: 'midi' | 'audio'; hasInstrument: boolean }>;
     plannedClips: Map<string, PlannedClip>;
+    plannedScenes: Map<string, number>;
   },
   resources: Plan['resources'],
   issues: string[],
@@ -434,6 +447,7 @@ function simulateStep(
       });
       break;
     case 'create_scene':
+      state.plannedScenes.set(step.id, state.sceneCount);
       state.sceneCount++;
       resources.newScenes++;
       break;
@@ -549,7 +563,15 @@ export interface PlanRunner {
   apply(
     operation: WriteOperation,
     input: Record<string, unknown>,
-  ): Promise<{ ok: true; data: unknown } | { ok: false; error: { code: string; message: string } }>;
+  ): Promise<
+    | { ok: true; data: unknown }
+    | {
+        ok: false;
+        error: { code: string; message: string };
+        /** For an uncertain outcome: what Live said afterwards (null when it could not tell). */
+        reconciled?: boolean | null | undefined;
+      }
+  >;
 }
 
 /** Runs an approved plan in order. The first failure stops the rest; nothing is undone. */
@@ -580,7 +602,12 @@ export async function runPlan(
       });
     } else {
       failed = true;
-      current = withStep(current, step.id, { status: 'failed', error: result.error });
+      current = withStep(current, step.id, {
+        status: 'failed',
+        error: result.error,
+        applied: input,
+        reconciled: result.reconciled,
+      });
     }
     onStep(current);
   }

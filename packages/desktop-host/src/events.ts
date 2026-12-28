@@ -12,6 +12,8 @@ export interface HostEvents {
   'assistant.delta': [{ turnId: string; text: string }];
   /** An external client (MCP) asked for something that needs the person. */
   external: [{ client: string; operation: string }];
+  /** Performance mode was turned on or off: the interface changes how often it asks Live. */
+  performance: [];
 }
 
 export class HostEventBus extends EventEmitter<HostEvents> {}

@@ -114,6 +114,7 @@ describe('forbidden capabilities', () => {
       'core/journal.ts',
       'desktop-host/external-server.ts',
       'desktop-host/history.ts',
+      'desktop-host/performance.ts',
       'desktop-host/policy-store.ts',
       'desktop-host/provider-settings.ts',
       'desktop-host/script-service.ts',
@@ -137,16 +138,25 @@ describe('forbidden capabilities', () => {
       'created_clip.name',
       'created_scene.name',
       'created_track.name',
+      'song.clip_trigger_quantization',
+      'song.current_song_time',
       'song.loop',
       'song.loop_length',
       'song.loop_start',
+      'song.metronome',
+      'song.midi_recording_quantization',
+      'song.signature_denominator',
+      'song.signature_numerator',
       'song.tempo',
       'song.view.selected_track',
       'target_clip.loop_end',
       'target_clip.loop_start',
+      'target_cue.name',
       'target_parameter.value',
+      'target_scene.name',
       'target_track.arm',
       'target_track.color',
+      'target_track.current_monitoring_state',
       'target_track.mute',
       'target_track.name',
       'target_track.solo',
@@ -154,11 +164,13 @@ describe('forbidden capabilities', () => {
 
     // Calls that change Live: only these, and only in changes.py (installed with writes).
     const mutators =
-      /\.(create_\w+|delete_\w+|duplicate_\w+|fire|undo|redo|load_item|set_data|move_\w+|stop_\w+|start_\w+|jump_\w+|tap_tempo|capture_\w+|add_new_notes|set_notes|remove_notes\w*|apply_note_modifications)\(/g;
+      /\.(create_\w+|delete_\w+|duplicate_\w+|fire|undo|redo|load_item|set_data|move_\w+|stop_\w+|start_\w+|jump_\w+|tap_tempo|capture_\w+|add_new_notes|set_notes|remove_notes\w*|apply_note_modifications|set_or_delete_cue)\(/g;
     for (const { file, code: source } of sources) {
       const calls = [...new Set([...source.matchAll(mutators)].map((match) => match[1]))];
       expect(calls.sort()).toEqual(
-        file === 'changes.py'
+        file === 'changes_live.py'
+          ? ['capture_midi', 'set_or_delete_cue', 'stop_all_clips', 'stop_playing']
+          : file === 'changes.py'
           ? [
               'add_new_notes',
               'create_audio_track',

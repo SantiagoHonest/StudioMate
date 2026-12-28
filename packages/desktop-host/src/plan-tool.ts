@@ -1,11 +1,9 @@
-import { OPERATIONS, clipWorkflowSchema, sessionWorkflowSchema } from '@studiomate/contracts';
+import { OPERATIONS, WORKFLOWS, type WorkflowName } from '@studiomate/contracts';
 import type { WriteOperation } from '@studiomate/core';
 import * as z from 'zod/v4';
 import type { ToolSpec } from './providers.js';
 
 export const PLAN_TOOL = 'propose_plan';
-export const SESSION_TOOL = 'prepare_session';
-export const CLIP_TOOL = 'prepare_clip';
 
 interface JsonSchema {
   type?: string;
@@ -59,23 +57,10 @@ export function planToolSpec(writes: readonly WriteOperation[]): ToolSpec {
   };
 }
 
-/** Flat values for a new composition session; the core builds the plan from them. */
-export function sessionToolSpec(): ToolSpec {
-  return {
-    name: SESSION_TOOL,
-    description:
-      'Prepares a composition session as one plan the person approves: optional tempo, new MIDI tracks by name, an optional empty clip of N bars in scene 1 of each new track, and optionally one new track armed to play. Existing material is never changed.',
-    parameters: toolParameters(sessionWorkflowSchema),
-  };
-}
-
-export function clipToolSpec(): ToolSpec {
-  return {
-    name: CLIP_TOOL,
-    description:
-      'Writes a chord progression into a new clip of an existing MIDI track, as one plan the person approves: optionally loads a native instrument if the track has none, creates the clip in the first empty scene, writes the chords and can launch it. Give chord names only; StudioMate computes the notes. Existing clips and instruments are never changed.',
-    parameters: toolParameters(clipWorkflowSchema),
-  };
+/** A declared workflow as a tool: its description and flat values, from the catalog. */
+export function workflowToolSpec(name: WorkflowName): ToolSpec {
+  const { description, input } = WORKFLOWS[name];
+  return { name, description, parameters: toolParameters(input) };
 }
 
 /** One operation as a line, e.g. "create_empty_midi_clip(trackId, slotIndex: 0–…, lengthBars: 1–64, name?)". */

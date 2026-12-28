@@ -41,6 +41,11 @@ export interface AdapterCapabilities {
   /** `null` when no real Ableton instance is behind the adapter. */
   liveVersion: string | null;
   limits: EditionLimits;
+  /**
+   * Change kinds the adapter applies (0.4 scripts and the simulator say); `null` for a Remote
+   * Script older than 0.4, which knows every kind up to 0.3 and none of the 0.4 reads.
+   */
+  changes?: string[] | null;
 }
 
 export interface TransportState {
@@ -208,6 +213,87 @@ export interface TrackPage {
  * Write methods must be atomic: they either apply fully or throw a StudioMateError.
  * Throw OUTCOME_UNKNOWN when the change may have been applied but cannot be confirmed.
  */
+/** Live's clip launch quantization values (Song.clip_trigger_quantization order). */
+export const LAUNCH_QUANTIZATIONS = [
+  'none',
+  '8 bars',
+  '4 bars',
+  '2 bars',
+  '1 bar',
+  '1/2',
+  '1/2T',
+  '1/4',
+  '1/4T',
+  '1/8',
+  '1/8T',
+  '1/16',
+  '1/16T',
+  '1/32',
+] as const;
+export type LaunchQuantization = (typeof LAUNCH_QUANTIZATIONS)[number];
+
+/** Live's MIDI record quantization values (Song.midi_recording_quantization order). */
+export const RECORD_QUANTIZATIONS = [
+  'none',
+  '1/4',
+  '1/8',
+  '1/8T',
+  '1/8+1/8T',
+  '1/16',
+  '1/16T',
+  '1/16+1/16T',
+  '1/32',
+] as const;
+export type RecordQuantization = (typeof RECORD_QUANTIZATIONS)[number];
+
+export const MONITORING_STATES = ['in', 'auto', 'off'] as const;
+export type MonitoringState = (typeof MONITORING_STATES)[number];
+
+export interface Locator {
+  index: number;
+  name: string;
+  timeBeats: number | null;
+}
+
+/** Session settings a performer needs (Remote Script 0.4). `null`: Live does not report it. */
+export interface SessionSettings {
+  timeSignature: { numerator: number | null; denominator: number | null };
+  launchQuantization: LaunchQuantization | null;
+  recordQuantization: RecordQuantization | null;
+  metronome: boolean | null;
+  sessionRecord: boolean | null;
+  arrangementRecord: boolean | null;
+  canCaptureMidi: boolean | null;
+  isPlaying: boolean | null;
+  locators: Locator[];
+}
+
+export interface TrackMeter {
+  id: string;
+  /** Output meter, 0–1 as Live reports it (not dB). */
+  left: number | null;
+  right: number | null;
+  playingSlot: number | null;
+  firedSlot: number | null;
+}
+
+/** Live's own CPU meter and output meters, read cheaply (Remote Script 0.4). */
+export interface PerformanceReading {
+  /** Live's CPU meter, 0–1, as its toolbar shows it; `null` when this build does not report it. */
+  liveCpu: { average: number | null; peak: number | null };
+  tracks: TrackMeter[];
+  master: { left: number | null; right: number | null };
+}
+
+export interface TrackRouting {
+  input: string | null;
+  inputChannel: string | null;
+  output: string | null;
+  monitoring: MonitoringState | null;
+  canBeArmed: boolean;
+  arm: boolean | null;
+}
+
 export interface AbletonAdapter {
   readonly info: AdapterInfo;
   /**
@@ -243,6 +329,10 @@ export interface AbletonAdapter {
   ): Promise<LibrarySearch>;
   /** Track selected in Live, if any: context for "this track". */
   selectedTrackId?(signal: AbortSignal): Promise<string | null>;
+  /** Remote Script 0.4 reads: absent when the connected script is older. */
+  getSessionSettings?(signal: AbortSignal): Promise<SessionSettings>;
+  getPerformanceReading?(signal: AbortSignal): Promise<PerformanceReading>;
+  getTrackRouting?(trackId: string, signal: AbortSignal): Promise<TrackRouting>;
   /** Applies one checked change as one undo step. Throws StudioMateError when Live refuses. */
   applyChange(change: ChangeRequest, signal: AbortSignal, requestId: string): Promise<ChangeResult>;
   createMidiTrack(

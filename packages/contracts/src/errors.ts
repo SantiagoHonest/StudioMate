@@ -18,6 +18,8 @@ export type ErrorCode =
   | 'BUSY'
   | 'RATE_LIMITED'
   | 'DISCONNECTED'
+  /** Live is busy with a long change (loading an instrument…): nothing failed, try later. */
+  | 'LIVE_BUSY'
   | 'CANCELLED'
   | 'TIMEOUT'
   | 'OUTCOME_UNKNOWN'

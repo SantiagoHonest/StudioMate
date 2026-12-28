@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import {
   EDITION_LIMITS,
   EDITIONS,
+  SCRIPT_04_CHANGES,
   StudioMateError,
   UNKNOWN_LIMITS,
   type AbletonAdapter,
@@ -17,7 +18,10 @@ import {
   type LiveSetSummary,
   type NewMidiClip,
   type ParameterPage,
+  type PerformanceReading,
+  type SessionSettings,
   type TrackDetails,
+  type TrackRouting,
   type TrackPage,
   type TrackSummary,
   type TransportState,
@@ -30,6 +34,11 @@ import {
   browserPageSchema,
   changeSchema,
   helloSchema,
+  locatorsSchema,
+  metersSchema,
+  performanceSchema,
+  routingSchema,
+  sessionSettingsSchema,
   lockSchema,
   notePageSchema,
   overviewSchema,
@@ -46,6 +55,8 @@ import {
 const CHANGE_LIFETIME_SECONDS = 30;
 /** Oldest Remote Script that understands every change this adapter sends. */
 export const MIN_WRITE_SCRIPT = '0.3.0';
+/** First script that keeps the pairing when another set opens in the same Live process. */
+export const TRUST_ACROSS_SETS_SCRIPT = '0.3.1';
 
 const versionAtLeast = (version: string, minimum: string): boolean => {
   const parts = (text: string) => text.split('.').map(Number);
@@ -77,6 +88,8 @@ export interface LiveSessionInfo {
   liveHasKey: boolean;
   /** This app's key is the one Live holds, for this script session. */
   paired: boolean;
+  /** The script keeps its trust across sets of one Live process (0.3.1 and later). */
+  keepsTrustAcrossSets: boolean;
   /** Live still trusts this app's key, but under a new script session (see rebind). */
   sameKeyNewSession: boolean;
 }
@@ -97,7 +110,7 @@ export class AbletonLiveAdapter implements AbletonAdapter {
   }
 
   async getCapabilities(signal: AbortSignal): Promise<AdapterCapabilities> {
-    const { liveVersion, variant, sessionId, writes, keyId, scriptVersion } =
+    const { liveVersion, variant, sessionId, writes, keyId, scriptVersion, changes } =
       await this.hello(signal);
     const edition = EDITIONS.find((name) => name === variant?.toLowerCase()) ?? 'unknown';
     return {
@@ -111,6 +124,7 @@ export class AbletonLiveAdapter implements AbletonAdapter {
       edition,
       liveVersion,
       limits: edition === 'unknown' ? UNKNOWN_LIMITS : EDITION_LIMITS[edition],
+      changes: changes ?? null,
     };
   }
 
@@ -129,6 +143,7 @@ export class AbletonLiveAdapter implements AbletonAdapter {
       writesInstalled,
       scriptUpToDate: versionAtLeast(hello.scriptVersion, MIN_WRITE_SCRIPT),
       scriptVersion: hello.scriptVersion,
+      keepsTrustAcrossSets: versionAtLeast(hello.scriptVersion, TRUST_ACROSS_SETS_SCRIPT),
       liveHasKey: typeof hello.keyId === 'string',
       paired: writesInstalled && sameKey && this.pairing?.sessionId === hello.sessionId,
       sameKeyNewSession: sameKey && this.pairing?.sessionId !== hello.sessionId,
@@ -185,6 +200,45 @@ export class AbletonLiveAdapter implements AbletonAdapter {
         ? { enabled: loop.enabled, startBeats: loop.start, lengthBeats: loop.length }
         : null,
     };
+  }
+
+  async getSessionSettings(signal: AbortSignal): Promise<SessionSettings> {
+    await this.require04(signal);
+    const settings = await this.bridge.request('session_settings', {}, sessionSettingsSchema, signal);
+    const { locators } = await this.bridge.request('locators', {}, locatorsSchema, signal);
+    return {
+      timeSignature: settings.timeSignature,
+      launchQuantization: settings.launchQuantization,
+      recordQuantization: settings.recordQuantization,
+      metronome: settings.metronome,
+      sessionRecord: settings.sessionRecord,
+      arrangementRecord: settings.arrangementRecord,
+      canCaptureMidi: settings.canCaptureMidi,
+      isPlaying: settings.isPlaying,
+      locators,
+    };
+  }
+
+  async getPerformanceReading(signal: AbortSignal): Promise<PerformanceReading> {
+    await this.require04(signal);
+    const cpu = await this.bridge.request('performance', {}, performanceSchema, signal);
+    const { tracks, master } = await this.bridge.request('meters', {}, metersSchema, signal);
+    return { liveCpu: { average: cpu.averageCpu, peak: cpu.peakCpu }, tracks, master };
+  }
+
+  async getTrackRouting(trackId: string, signal: AbortSignal): Promise<TrackRouting> {
+    await this.require04(signal);
+    return this.bridge.request('routing', { trackId }, routingSchema, signal);
+  }
+
+  /** 0.4 reads and changes fail clearly with an older script instead of as "unknown method". */
+  private async require04(signal: AbortSignal): Promise<void> {
+    if ((await this.hello(signal)).changes === undefined) {
+      throw new StudioMateError(
+        'UNSUPPORTED',
+        'This needs StudioMate Remote Script 0.4 in Live; the installed one is older. Update it from StudioMate Desktop.',
+      );
+    }
   }
 
   listTracks(offset: number, limit: number, signal: AbortSignal): Promise<TrackPage> {
@@ -295,8 +349,21 @@ export class AbletonLiveAdapter implements AbletonAdapter {
     requestId: string,
   ): Promise<ChangeResult> {
     const { kind, ...args } = change;
+    if ((SCRIPT_04_CHANGES as readonly string[]).includes(kind)) await this.require04(signal);
     const expected = await this.expectedState(change, signal);
-    return this.signed(kind, { ...args, ...expected }, requestId, changeSchema, signal);
+    return this.signed(kind, { ...args, ...expected }, requestId, changeSchema, signal, {
+      blocking: blockingLabel(change),
+    });
+  }
+
+  /** The long change Live is doing now, if any (loading an instrument…). */
+  get busyWith(): { label: string; since: number } | null {
+    return this.bridge.busyWith;
+  }
+
+  /** Resolves when Live has no long change running. */
+  whenIdle(): Promise<void> {
+    return this.bridge.whenIdle();
   }
 
   /** Shortcuts kept for scripts and tests. */
@@ -346,6 +413,17 @@ export class AbletonLiveAdapter implements AbletonAdapter {
     if (change.kind === 'create_scene' || change.kind === 'duplicate_scene') {
       return { expectedSceneCount: (await this.overview(signal)).sceneCount };
     }
+    if (change.kind === 'set_time_signature') {
+      const { numerator, denominator } = await this.overview(signal);
+      return { expected: { numerator, denominator } };
+    }
+    if (change.kind === 'add_locator') {
+      const { locators } = await this.bridge.request('locators', {}, locatorsSchema, signal);
+      return { expectedCount: locators.length };
+    }
+    if (change.kind === 'rename_scene') {
+      return { expectedName: (await this.overview(signal)).sceneNames[change.sceneIndex] ?? null };
+    }
     return {};
   }
 
@@ -365,6 +443,7 @@ export class AbletonLiveAdapter implements AbletonAdapter {
     requestId: string,
     schema: S,
     signal: AbortSignal,
+    options: { blocking?: string | undefined } = {},
   ): Promise<z.output<S>> {
     if (!this.pairing) {
       throw new StudioMateError('NOT_PAIRED', 'StudioMate Desktop is not paired with Live');
@@ -380,7 +459,13 @@ export class AbletonLiveAdapter implements AbletonAdapter {
       expiresAt: Math.floor(Date.now() / 1000) + CHANGE_LIFETIME_SECONDS,
     });
     const mac = createHmac('sha256', key).update(payload).digest('hex');
-    return this.bridge.request('write', { payload, mac }, schema, signal);
+    return this.bridge.request(
+      'write',
+      { payload, mac },
+      schema,
+      signal,
+      options.blocking ? { blocking: options.blocking } : {},
+    );
   }
 
   private async allTrackIds(signal: AbortSignal): Promise<string[]> {
@@ -402,4 +487,10 @@ export class AbletonLiveAdapter implements AbletonAdapter {
   private overview(signal: AbortSignal) {
     return this.bridge.request('overview', {}, overviewSchema, signal);
   }
+}
+
+/** Changes that keep Live's main thread busy for seconds, named for the person. */
+function blockingLabel(change: ChangeRequest): string | undefined {
+  if (change.kind !== 'load_device') return undefined;
+  return change.role === 'instrument' ? 'loading an instrument' : 'adding a device';
 }

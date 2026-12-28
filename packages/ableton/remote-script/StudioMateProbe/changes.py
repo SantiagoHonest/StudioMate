@@ -10,6 +10,8 @@ from __future__ import absolute_import
 import re
 
 from .bridge import BridgeError
+from .changes_live import LiveChanges
+from .checks import _db_of, _index, _name, _number, _require
 
 try:
     import Live  # only exists inside Ableton Live
@@ -30,40 +32,11 @@ DB_RANGE = (-70.0, 6.0)
 # Native Live content only: external plugins are never loaded.
 LOADABLE_CATEGORIES = ("instruments", "sounds", "drums", "audio_effects", "midi_effects")
 # Changes that restructure the set or load devices wait until Live is stopped.
-NEEDS_STOPPED = ("set_tempo", "create_track", "create_scene", "duplicate_scene", "load_device")
+NEEDS_STOPPED = ("set_tempo", "create_track", "create_scene", "duplicate_scene", "load_device",
+                 "set_time_signature", "add_locator")
 
 
-def _require(condition, code, message):
-    if not condition:
-        raise BridgeError(code, message)
-
-
-def _number(value, low, high, what):
-    _require(isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high,
-             "INVALID", "%s out of range" % what)
-    return float(value)
-
-
-def _index(value, what):
-    _require(isinstance(value, int) and not isinstance(value, bool) and value >= 0,
-             "INVALID", "%s must be a non-negative integer" % what)
-    return value
-
-
-def _name(value):
-    _require(value is None or (isinstance(value, str) and 0 < len(value) <= MAX_NAME), "INVALID", "Invalid name")
-    return value
-
-
-def _db_of(text):
-    """Parses Live's display ("-6.0 dB", "-inf dB") into a number."""
-    if "inf" in text:
-        return -1000.0
-    found = re.search(r"-?\d+(\.\d+)?", text)
-    return float(found.group(0)) if found else None
-
-
-class Changes(object):
+class Changes(LiveChanges):
     def __init__(self, song, application, track_id, variant):
         self._song = song
         self._application = application
@@ -92,6 +65,7 @@ class Changes(object):
             "load_device": self.load_device,
             "set_device_parameter": self.set_device_parameter,
         }
+        self.actions.update(self.live_actions())
 
     # --- Lookups ---
 

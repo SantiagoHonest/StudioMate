@@ -3,6 +3,7 @@ import { PROFILES, RULES, WRITE_OPERATIONS } from '@studiomate/core';
 import * as z from 'zod/v4';
 import type { Assistant } from './assistant.js';
 import { clientExamples } from './connections.js';
+import { performanceSchema } from './performance.js';
 import { SHARE_LEVELS } from './provider-settings.js';
 import { PROVIDER_IDS } from './providers.js';
 import type { StudioSession } from './session.js';
@@ -54,6 +55,7 @@ export function createMethods(session: StudioSession, assistant: Assistant) {
     ),
     lockWrites: method(none, () => session.lockWrites()),
     unlockWrites: method(none, () => session.unlockWrites()),
+    emergencyStop: method(none, () => session.emergencyStop()),
     execute: method(
       z.strictObject({
         operation: z.string().max(64),
@@ -139,6 +141,7 @@ export function createMethods(session: StudioSession, assistant: Assistant) {
         turnId: z.string().max(64),
         trackId: z.string().max(64).nullable().optional(),
         credential: credential.optional(),
+        force: z.boolean().optional(),
       }),
       async (request) => {
         const status = await session.status();
@@ -152,6 +155,11 @@ export function createMethods(session: StudioSession, assistant: Assistant) {
     assistantReset: method(none, () => {
       assistant.reset();
     }),
+    performanceGet: method(none, () => assistant.getPerformance()),
+    performanceSet: method(performanceSchema.partial(), (change) =>
+      assistant.updatePerformance(withoutUndefined(change)),
+    ),
+    localModelUnload: method(none, () => assistant.unloadLocalModel()),
   };
 }
 

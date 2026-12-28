@@ -3,8 +3,11 @@
 Authorization, checked here for every change, whoever sends it:
 1. Pairing. StudioMate Desktop asks to pair; Live shows a one-time code in its status bar; the
    person types it in the app. The code never travels through the socket, the log or any reply.
-2. The app then hands over a random key that lives only in this object's memory: it is never
-   written to disk and is forgotten when Live closes, the script reloads or writing is locked.
+2. The app then hands over a random key that lives only in Live's memory: it is never written
+   to disk and is forgotten when Live closes, when writing is locked, after TRUST_MAX_SECONDS, or
+   when the script stays unloaded longer than ADOPT_SECONDS. Opening another set within the same
+   Live process keeps it (0.3.1): Live creates a new script instance with a new session id, and
+   the app rebinds to it; nothing approved for the old set carries over.
 3. Each change is signed with that key and bound to this Live session, an expiry, a unique id
    and the state the person approved. The transport token alone authorizes nothing.
 
@@ -28,6 +31,11 @@ CODE_ATTEMPTS = 3
 FAILED_PAIRINGS_ALLOWED = 3
 MAX_CHANGE_SECONDS = 60
 REMEMBERED_CHANGES = 256
+# Trust between this Live process and the app, kept across sets (not across Live restarts).
+TRUST_MAX_SECONDS = 12 * 3600
+# A new instance may take over the trust only this soon after the last one let it go: opening a
+# set takes about a second; switching the script off and on later asks for a new code.
+ADOPT_SECONDS = 30
 # Shown with the code so the person can check that the app started this pairing.
 WORDS = (
     "ROBLE", "CIERVO", "LAGO", "FARO", "MIMBRE", "COMETA", "ARCE", "BRUMA",
@@ -51,6 +59,24 @@ def _require(condition, code, message):
         raise BridgeError(code, message)
 
 
+# Module level, so it outlives a script instance: Live keeps the module imported while its
+# process runs. Never written anywhere; `holders` counts the instances using it.
+_TRUST = {"key": None, "key_id": None, "paired_at": None, "released_at": None, "holders": 0}
+
+
+def _forget_trust():
+    key = _TRUST["key"]
+    _TRUST.update({"key": None, "key_id": None, "paired_at": None, "released_at": None, "holders": 0})
+    return key is not None
+
+
+def _trust_is_valid(now):
+    if _TRUST["key"] is None or now - _TRUST["paired_at"] > TRUST_MAX_SECONDS:
+        return False
+    released = _TRUST["released_at"]
+    return _TRUST["holders"] > 0 or (released is not None and now - released <= ADOPT_SECONDS)
+
+
 class Writer(object):
     def __init__(self, song, application, track_id, session_id, show_message):
         self._song = song
@@ -64,14 +90,40 @@ class Writer(object):
         self._failed_pairings = 0
         self._applied = []  # (request id, payload digest, result)
         self._changes = Changes(song, application, track_id, self._variant)
+        self._adopt_trust()
+
+    def _adopt_trust(self):
+        """Another set in the same Live process: keep the app's trust, under this new session."""
+        now = time.monotonic()
+        if not _trust_is_valid(now):
+            _forget_trust()
+            return
+        self._key = _TRUST["key"]
+        self._key_id = _TRUST["key_id"]
+        _TRUST["holders"] += 1
+        _TRUST["released_at"] = None
+        self._show("StudioMate: escritura conectada para este proyecto. "
+                   "Pulsa Bloquear en la app si no la quieres.")
+
+    def release(self):
+        """This instance goes away (another set, script unloaded): the trust stays a short while."""
+        if self._key is not None and self._key_id == _TRUST["key_id"]:
+            _TRUST["holders"] = max(0, _TRUST["holders"] - 1)
+            if _TRUST["holders"] == 0:
+                _TRUST["released_at"] = time.monotonic()
+        self._key = None
+        self._key_id = None
+        self._pairing = None
 
     # --- Pairing ---
 
     def key_id(self):
+        self._current_key()
         return self._key_id
 
     def status(self):
-        return {"paired": self._key is not None, "keyId": self._key_id, "pairing": self._pending() is not None}
+        paired = self._current_key() is not None
+        return {"paired": paired, "keyId": self._key_id, "pairing": self._pending() is not None}
 
     def pair_begin(self, connection_id):
         _require(self._failed_pairings < FAILED_PAIRINGS_ALLOWED, "LOCKED",
@@ -123,18 +175,25 @@ class Writer(object):
             if pairing["attempts"] >= CODE_ATTEMPTS:
                 self._pairing = None
                 self._failed_pairings += 1
+                # Someone is guessing: the existing trust goes too, for every set.
+                _forget_trust()
+                self._key = None
+                self._key_id = None
                 self._show("StudioMate: emparejamiento cancelado")
             raise BridgeError("WRONG_CODE", "Wrong code")
 
         self._pairing = None
         self._key = key_bytes
         self._key_id = os.urandom(6).hex()
+        # A new pairing replaces any older trust; this instance is its only holder.
+        _TRUST.update({"key": key_bytes, "key_id": self._key_id, "paired_at": time.monotonic(),
+                       "released_at": None, "holders": 1})
         self._show("StudioMate: emparejado. La app ya puede proponer cambios.")
         return {"keyId": self._key_id, "sessionId": self._session_id}
 
     def lock(self):
-        """Anyone may lock: it only removes the ability to write."""
-        was_paired = self._key is not None
+        """Anyone may lock: it only removes the ability to write, for every set."""
+        was_paired = _forget_trust() or self._key is not None
         self._key = None
         self._key_id = None
         self._pairing = None
@@ -150,9 +209,19 @@ class Writer(object):
 
     # --- Changes ---
 
+    def _current_key(self):
+        """The key, unless it was locked elsewhere, replaced by a new pairing, or is too old."""
+        if self._key is None:
+            return None
+        if _TRUST["key_id"] != self._key_id or not _trust_is_valid(time.monotonic()):
+            self._key = None
+            self._key_id = None
+        return self._key
+
     def write(self, params):
         payload_text, mac = params.get("payload"), params.get("mac")
-        _require(self._key is not None, "NOT_PAIRED", "StudioMate Desktop is not paired with Live")
+        _require(self._current_key() is not None, "NOT_PAIRED",
+                 "StudioMate Desktop is not paired with Live")
         _require(isinstance(payload_text, str) and isinstance(mac, str), "INVALID", "Signed change required")
         expected = hmac.new(self._key, payload_text.encode("utf-8"), hashlib.sha256).hexdigest()
         _require(hmac.compare_digest(expected, mac), "UNAUTHORIZED_CHANGE", "Invalid signature")
@@ -189,6 +258,9 @@ class Writer(object):
         self._applied = self._applied[-REMEMBERED_CHANGES:] + [(request_id, digest, result)]
         return dict(result, replayed=False)
 
+    def change_names(self):
+        return sorted(self._changes.actions)
+
     def was_applied(self, params):
         request_id = params.get("requestId")
         return {"applied": any(applied_id == request_id for applied_id, _, _ in self._applied)}
@@ -196,7 +268,7 @@ class Writer(object):
     def _require_ready(self, method, args):
         song = self._song()
         recording = getattr(song, "record_mode", False) or getattr(song, "session_record", False)
-        stopping = method == "transport" and args.get("action") == "stop"
+        stopping = method == "stop_all" or (method == "transport" and args.get("action") == "stop")
         _require(not recording or stopping, "CONFLICT", "Stop recording first")
         _require(not (song.is_playing and method in NEEDS_STOPPED), "CONFLICT", "Stop the transport first")
 

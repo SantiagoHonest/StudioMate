@@ -10,6 +10,7 @@ import DiagnosticsSection from './settings/DiagnosticsSection.vue';
 import GeneralSection from './settings/GeneralSection.vue';
 import HistorySection from './settings/HistorySection.vue';
 import IntegrationsSection from './settings/IntegrationsSection.vue';
+import PerformanceSection from './settings/PerformanceSection.vue';
 import PermissionsSection from './settings/PermissionsSection.vue';
 
 /** Secondary level: everything that is set once and rarely touched. */
@@ -19,6 +20,7 @@ const SECTIONS: { id: SettingsSection; component: Component }[] = [
   { id: 'general', component: GeneralSection },
   { id: 'ableton', component: AbletonSection },
   { id: 'ai', component: AiSection },
+  { id: 'performance', component: PerformanceSection },
   { id: 'permissions', component: PermissionsSection },
   { id: 'integrations', component: IntegrationsSection },
   { id: 'controllers', component: ControllersSection },

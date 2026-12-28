@@ -26,15 +26,16 @@ import {
   validateNotes,
 } from './music.js';
 import type { WriteOperation } from './policy.js';
+import { LIVE_WRITE_SPECS } from './write-specs-live.js';
 
 export interface WriteContext {
   adapter: AbletonAdapter;
   signal: AbortSignal;
 }
 
-type Input<N extends WriteOperation> = z.output<(typeof OPERATIONS)[N]['input']>;
+export type Input<N extends WriteOperation> = z.output<(typeof OPERATIONS)[N]['input']>;
 
-interface WriteSpec<N extends WriteOperation> {
+export interface WriteSpec<N extends WriteOperation> {
   /** Tracks this change modifies: a protected one blocks it. */
   tracks?: (input: Input<N>) => string[];
   /** Throws, with a clear reason, if Live would refuse the change now. */
@@ -45,7 +46,7 @@ interface WriteSpec<N extends WriteOperation> {
   result: (input: Input<N>, applied: ChangeResult, context: WriteContext) => Promise<unknown>;
 }
 
-type Specs = { [N in WriteOperation]: WriteSpec<N> };
+export type Specs = { [N in WriteOperation]: WriteSpec<N> };
 
 const conflict = (message: string) => new StudioMateError('CONFLICT', message);
 
@@ -58,6 +59,8 @@ export const NEEDS_STOPPED: readonly WriteOperation[] = [
   'duplicate_scene',
   'load_instrument',
   'insert_effect',
+  'set_time_signature',
+  'add_locator',
 ];
 const QUANTIZE_GRIDS = { '1/4': 1, '1/8': 0.5, '1/16': 0.25, '1/32': 0.125 } as const;
 const NOTE_PAGE = 256;
@@ -204,6 +207,7 @@ const targetOf = (input: { trackId: string; targetTrackId?: string | undefined }
 // --- The specs ---
 
 export const WRITE_SPECS: Specs = {
+  ...LIVE_WRITE_SPECS,
   set_tempo: {
     preview: async ({ tempo }, context) => [
       { field: 'tempo', before: (await transport(context)).tempo, after: tempo },
@@ -766,7 +770,8 @@ export async function checkWrite(
 ): Promise<void> {
   const spec = WRITE_SPECS[operation] as WriteSpec<WriteOperation>;
   const { isPlaying, isRecording } = await transport(context);
-  if (isRecording && operation !== 'stop_playback') {
+  // Stopping is always possible: it is how a recording is ended.
+  if (isRecording && operation !== 'stop_playback' && operation !== 'stop_all_clips') {
     throw conflict('Live is recording: ask the user to stop recording first');
   }
   if (isPlaying && NEEDS_STOPPED.includes(operation)) {

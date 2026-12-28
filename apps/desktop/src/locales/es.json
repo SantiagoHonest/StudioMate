@@ -25,7 +25,11 @@
     "liveReadOnly": "Ableton · solo lectura",
     "liveNeedsPairing": "Ableton · sin emparejar",
     "livePaired": "Ableton · emparejado",
-    "liveLocked": "Ableton · escritura bloqueada"
+    "liveLocked": "Ableton · escritura bloqueada",
+    "liveLoadingInstrument": "Ableton · cargando instrumento…",
+    "liveAddingDevice": "Ableton · añadiendo efecto…",
+    "stopAll": "Parar todo",
+    "stopAllHint": "Para al instante todos los clips y el transporte de Live. Funciona también grabando."
   },
   "writes": {
     "none": "Sin conexión",
@@ -73,6 +77,7 @@
     "interpretation": "interpretación del modelo",
     "thinking": "Pensando",
     "working": "Consultando tu sesión",
+    "answerAnyway": "Responder igualmente",
     "cancelled": "Respuesta detenida.",
     "seeActivity": "Ver actividad ({n})",
     "activity_APPROVAL_REQUIRED": "espera tu aprobación",
@@ -125,6 +130,8 @@
     "saveChanges": "Proponer con estos valores"
   },
   "plan": {
+    "reconciledApplied": "Live no lo confirmó a tiempo, pero el cambio está en el set: no se repetirá.",
+    "reconciledUnknown": "No sabemos si este cambio llegó a Live. Revisa el set antes de continuar.",
     "seal": "StudioMate · plan",
     "status_draft": "Pendiente",
     "status_approved": "Aprobado",
@@ -268,14 +275,16 @@
     "rateLimited": "Demasiadas peticiones seguidas. Espera un momento.",
     "generic": "Algo no salió bien. Puedes volver a intentarlo.",
     "sessionChanged": "Ableton cambió de proyecto y lo pendiente se anuló. Pide el cambio de nuevo para este set.",
-    "readOnly": "El script instalado en Live solo puede leer."
+    "readOnly": "El script instalado en Live solo puede leer.",
+    "liveBusy": "Ableton está terminando un cambio largo (por ejemplo, cargando un instrumento). No ha fallado nada: inténtalo en cuanto acabe.",
+    "timeout": "Live tardó demasiado en responder. Puede que siga trabajando: revisa el set antes de repetir un cambio."
   },
   "notices": {
     "liveUnreachable": "Ableton está cerrado o StudioMateProbe no está activo.",
     "checkAgain": "Volver a comprobar",
     "howToEnable": "Cómo activarlo",
     "simulator": "Estás en el simulador: los datos son inventados y nada cambia en Ableton.",
-    "needsPairing": "Para aplicar cambios en Live hay que emparejar StudioMate. Si abres otro proyecto en Ableton, se vuelve a emparejar.",
+    "needsPairing": "Para aplicar cambios en Live hay que emparejar StudioMate. Si Ableton se reinicia hay que volver a emparejar (con el script 0.3.0, también al abrir otro proyecto).",
     "details": "Detalles",
     "dismiss": "Cerrar"
   },
@@ -328,11 +337,29 @@
     "general": "General",
     "ableton": "Ableton Live",
     "ai": "IA",
+    "performance": "Modo directo",
     "permissions": "Permisos y autonomía",
     "integrations": "Integraciones MCP",
     "controllers": "Controladores",
     "history": "Historial",
     "diagnostics": "Diagnóstico avanzado"
+  },
+  "performance": {
+    "intro": "Para tocar o grabar: StudioMate se aparta del audio mientras Live suena. Nunca cambia a un proveedor remoto por su cuenta.",
+    "enable": "Activar modo directo",
+    "effectPolling": "La app consulta a Live menos a menudo (cada 10 s, solo el estado).",
+    "effectWait": "La IA local espera a que pares la reproducción; puedes pedirle que responda igualmente.",
+    "effectThreads": "La IA local usa menos núcleos del procesador.",
+    "effectLoads": "Cargar instrumentos y efectos ya exige el transporte parado: Live no se corta por eso.",
+    "localModel": "IA local (Ollama)",
+    "threads": "Núcleos para la IA en modo directo",
+    "threadsAuto": "Los que elija Ollama",
+    "unloadAfterReply": "Descargar el modelo de la memoria tras cada respuesta",
+    "unloadNow": "Descargar el modelo ahora",
+    "noRemote": "Liberar memoria hace que la siguiente respuesta tarde más en empezar.",
+    "toggle": "Modo directo",
+    "toggleOn": "Modo directo activo: pulsa para desactivarlo",
+    "toggleOff": "Activar modo directo (para tocar o grabar)"
   },
   "general": {
     "theme": "Apariencia",

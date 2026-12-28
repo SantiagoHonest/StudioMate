@@ -4,18 +4,17 @@ import {
   CATEGORIES,
   OPERATIONS,
   StudioMateError,
+  isOperationAvailable,
   type AbletonAdapter,
-  type ClipWorkflow,
-  type LibraryMatch,
-  type TrackSummary,
+  type AdapterCapabilities,
+  type OperationName,
 } from '@studiomate/contracts';
 import {
   allowedRules,
-  beatsPerBar,
   buildPlan,
   canGrant,
   categoryOf,
-  clipPlanSteps,
+  runWorkflow,
   decide,
   editPlan,
   Executor,
@@ -40,6 +39,7 @@ import {
   type Profile,
   type Rule,
   type WriteOperation,
+  type WorkflowResult,
 } from '@studiomate/core';
 import { SimulatedAbletonAdapter } from '@studiomate/simulator';
 import { HostEventBus } from './events.js';
@@ -70,6 +70,22 @@ export type LinkState =
 
 /** Why a pairing that existed stopped working, when the app saw it happen. */
 export type PairingLoss = 'set-changed' | 'live-restarted' | 'live-forgot' | 'locked';
+
+interface ConnectedStatus {
+  target: Target;
+  connected: boolean;
+  simulated: boolean;
+  edition: AdapterCapabilities['edition'];
+  liveVersion: string | null;
+  canWrite: boolean;
+  paired: boolean;
+  writes: 'locked' | 'read-only' | 'autonomy' | 'ask';
+  link: LinkState;
+  pairingLost: PairingLoss | null;
+  readOnlyReason: 'script-read-only' | 'script-outdated' | null;
+  error: null;
+  busy: LiveBusy | null;
+}
 
 const APPROVAL_HINT =
   'Nothing was changed. The change waits for the user to accept it in StudioMate Desktop.';
@@ -151,6 +167,8 @@ export class StudioSession {
   /** The last Live session seen, to notice another set, a reload or a restart. */
   private seen: LiveSeen = { sessionId: null, setId: null, unreachableSince: null };
   private pairingLost: PairingLoss | null = null;
+  /** The last status read from Live, shown while Live is busy with a long change. */
+  private lastStatus: ConnectedStatus | null = null;
   /** Plans waiting for approval must be checked against the new set before anything else. */
   private draftsToReview = false;
   private reviewing: Promise<void> | null = null;
@@ -180,7 +198,6 @@ export class StudioSession {
       allowLiveWrites: live !== null,
       singlePendingProposal: true,
       approvalHint: APPROVAL_HINT,
-      timeoutMs: 8_000,
       now: this.now,
     });
     this.connection = { target, adapter, live, executor };
@@ -213,11 +230,14 @@ export class StudioSession {
         readOnlyReason: null,
       };
     }
+    // While Live loads an instrument its main thread does nothing else: show that, do not ask.
+    const busy = busyOf(connection.live);
+    if (busy && this.lastStatus) return { ...this.lastStatus, busy };
     try {
       const capabilities = await connection.adapter.getCapabilities(timeout());
       const info = connection.live ? await this.refreshLive() : null;
       const paired = info?.paired ?? false;
-      return {
+      return (this.lastStatus = {
         target: connection.target,
         connected: capabilities.connected,
         simulated: connection.adapter.info.kind === 'simulator',
@@ -231,8 +251,10 @@ export class StudioSession {
         pairingLost: paired ? null : this.pairingLost,
         readOnlyReason: readOnlyReason(info),
         error: null,
-      };
+        busy: null,
+      });
     } catch (error) {
+      this.lastStatus = null;
       this.markUnreachable();
       return {
         target: connection.target,
@@ -243,6 +265,7 @@ export class StudioSession {
         pairingLost: this.pairingLost,
         readOnlyReason: null,
         error: messageOf(error),
+        busy: null,
       };
     }
   }
@@ -268,7 +291,7 @@ export class StudioSession {
   /** What the Studio view shows. */
   async studio() {
     const { adapter } = this.requireConnection();
-    const signal = timeout();
+    const signal = await this.readSignal();
     const [transport, liveSet, page, selected] = await Promise.all([
       adapter.getTransport(signal),
       adapter.getLiveSet(signal),
@@ -283,9 +306,20 @@ export class StudioSession {
     };
   }
 
+  /** Whether Live is playing now; false when unknown (not connected, busy). Reads only. */
+  async isPlaying(): Promise<boolean> {
+    const connection = this.connection;
+    if (!connection || busyOf(connection.live)) return false;
+    try {
+      return (await connection.adapter.getTransport(AbortSignal.timeout(2_000))).isPlaying;
+    } catch {
+      return false; // unknown: the caller decides as if stopped
+    }
+  }
+
   async trackDetails(trackId: string) {
     const { adapter } = this.requireConnection();
-    const track = await adapter.getTrack(trackId, timeout());
+    const track = await adapter.getTrack(trackId, await this.readSignal());
     return { ...track, locked: isLocked(this.policy, track) };
   }
 
@@ -342,7 +376,10 @@ export class StudioSession {
     if (changed) {
       // Opening a set drops the connection for about a second; a restart takes much longer.
       const away = unreachableSince === null ? 0 : this.now() - unreachableSince;
-      this.liveSessionChanged(live, info, away > RESTART_MS ? 'live-restarted' : 'set-changed');
+      // A script that keeps its trust across sets only loses it when Live restarts (or the
+      // script stayed off): a lost key then means a restart, however quick it was.
+      const restarted = away > RESTART_MS || (info.keepsTrustAcrossSets && !info.sameKeyNewSession);
+      this.liveSessionChanged(live, info, restarted ? 'live-restarted' : 'set-changed');
     } else if (live.isPaired && !info.paired) {
       // Same session, but Live no longer holds this key (locked from Live or another app).
       live.forgetPairing();
@@ -351,6 +388,12 @@ export class StudioSession {
     }
     this.seen = { sessionId: info.sessionId, setId: info.setId, unreachableSince: null };
     return info.sameKeyNewSession ? { ...info, paired: true, sameKeyNewSession: false } : info;
+  }
+
+  /** A query's time starts once Live is free: waiting for a long change is not a failure. */
+  private async readSignal(): Promise<AbortSignal> {
+    await this.connection?.live?.whenIdle();
+    return timeout();
   }
 
   private markUnreachable(): void {
@@ -406,6 +449,14 @@ export class StudioSession {
   }
 
   // --- Policy and temporary authorizations: only the interface calls these ---
+
+  /** Whether the connected adapter runs this operation (0.4 ones need Remote Script 0.4). */
+  async supports(operation: OperationName): Promise<boolean> {
+    const connection = this.connection;
+    if (!connection) return false;
+    const { changes } = await connection.adapter.getCapabilities(AbortSignal.timeout(2_000));
+    return isOperationAvailable(operation, changes);
+  }
 
   async getPolicy() {
     const target = this.kind();
@@ -510,6 +561,28 @@ export class StudioSession {
     return this.getPolicy();
   }
 
+  /**
+   * The person pressed «Parar todo» in the app: that press is the approval. Stops every clip and
+   * the transport (Remote Script 0.4) or, with an older script, the transport, which also stops
+   * the clips. The write lock and "block" rules still apply.
+   */
+  async emergencyStop() {
+    const { executor } = this.requireConnection();
+    const operation = (await this.supports('stop_all_clips')) ? 'stop_all_clips' : 'stop_playback';
+    const result = await executor.execute(operation, { requestId: randomUUID() }, undefined, {
+      origin: 'app',
+      preApproved: true,
+    });
+    this.history.add({
+      origin: 'manual',
+      target: this.kind(),
+      operation,
+      outcome: result.ok ? 'ok' : result.error.code,
+    });
+    if (!result.ok) throw new StudioMateError(result.error.code, result.error.message);
+    return { stopped: true, operation };
+  }
+
   async unlockWrites() {
     this.updatePolicy({ ...this.policy, writesLocked: false });
     return this.getPolicy();
@@ -525,9 +598,11 @@ export class StudioSession {
   ): Promise<
     OperationResult & { verified?: boolean; reconciled?: boolean | null; requestId?: string }
   > {
-    const { executor } = this.requireConnection();
+    const { executor, live } = this.requireConnection();
     const isWrite = isWriteOperation(operation);
-    if (isWrite) await this.refreshLive(); // a change never goes to a set the app has not seen
+    if (isWrite)
+      await this.refreshLive(); // a change never goes to a set the app has not seen
+    else await live?.whenIdle(); // a read waits for a long change instead of timing out
     // People and models do not have to invent ids; a fresh one per request.
     const input = isWrite ? { ...args, requestId: randomUUID() } : args;
     const result = await executor.execute(operation, input, undefined, {
@@ -625,68 +700,22 @@ export class StudioSession {
   // --- Plans ---
 
   /**
-   * The steps for a chord clip, from what Live holds now: the track by name or id, its first
-   * empty scene, the time signature and a native instrument (only if the track has none).
-   * Reads only; the result is proposed as a plan like any other.
+   * A declared workflow, computed from what Live holds now: reads only. A plan workflow gives
+   * steps to propose like any other plan; a read workflow gives its answer.
    */
-  async clipSteps(workflow: ClipWorkflow) {
-    const { adapter } = this.requireConnection();
-    const signal = AbortSignal.timeout(15_000);
-    const summary = await this.findTrack(workflow.track, signal);
-    const [track, liveSet, transport] = await Promise.all([
-      adapter.getTrack(summary.id, signal),
-      adapter.getLiveSet(signal),
-      adapter.getTransport(signal),
-    ]);
-    const keepsInstrument = workflow.instrument !== undefined && track.instruments.length > 0;
-    const instrument =
-      workflow.instrument !== undefined && !keepsInstrument
-        ? await this.findInstrument(workflow.instrument, signal)
-        : null;
-    const { numerator, denominator } = transport.timeSignature;
-    const steps = clipPlanSteps(workflow, {
-      track,
-      sceneCount: liveSet.sceneCount,
-      beatsPerBar: beatsPerBar(numerator, denominator),
-      instrument,
-    });
-    return {
-      steps,
-      trackName: track.name,
-      keptInstrument: keepsInstrument ? track.instruments[0] : null,
-    };
+  async workflow(name: string, args: unknown): Promise<WorkflowResult> {
+    const { adapter, live } = this.requireConnection();
+    await live?.whenIdle();
+    return runWorkflow(name, args, adapter, AbortSignal.timeout(20_000));
   }
 
-  private async findTrack(wanted: string, signal: AbortSignal): Promise<TrackSummary> {
-    const { adapter } = this.requireConnection();
-    const tracks: TrackSummary[] = [];
-    let total = Infinity;
-    while (tracks.length < total) {
-      const page = await adapter.listTracks(tracks.length, 50, signal);
-      total = page.total;
-      if (page.tracks.length === 0) break;
-      tracks.push(...page.tracks);
-    }
-    const key = wanted.trim().toLocaleLowerCase('es');
-    const found =
-      tracks.find((track) => track.id === wanted) ??
-      tracks.find((track) => track.name.trim().toLocaleLowerCase('es') === key);
-    if (!found) {
-      const names = tracks.map((track) => track.name).join(', ');
-      throw new StudioMateError('NOT_FOUND', `No track named "${wanted}". Tracks: ${names}`);
-    }
-    return found;
-  }
-
-  /** The first loadable native item for a query: sounds (presets) first, then instruments. */
-  private async findInstrument(query: string, signal: AbortSignal): Promise<LibraryMatch> {
-    const { adapter } = this.requireConnection();
-    for (const category of ['sounds', 'instruments'] as const) {
-      const { matches } = await adapter.searchLibrary(category, query, 10, signal);
-      const match = matches.find((item) => item.isLoadable);
-      if (match) return match;
-    }
-    throw new StudioMateError('NOT_FOUND', `No native instrument or sound matches "${query}"`);
+  /** For external clients: the plan is proposed here and waits for the person, as always. */
+  async proposeWorkflow(name: string, args: unknown, origin: Origin, client?: string) {
+    const outcome = await this.workflow(name, args);
+    if (outcome.kind === 'read') return { kind: 'read' as const, result: outcome.result };
+    const { goal, steps, facts } = outcome.plan;
+    const plan = await this.proposePlan(goal, steps, origin, client);
+    return { kind: 'plan' as const, plan, facts };
   }
 
   async proposePlan(goal: string, steps: PlanStepInput[], origin: Origin, client?: string) {
@@ -779,9 +808,10 @@ export class StudioSession {
       started,
       {
         apply: async (operation, input) => {
+          const requestId = randomUUID();
           const result = await executor.execute(
             operation,
-            { ...input, requestId: randomUUID() },
+            { ...input, requestId },
             undefined,
             // Covered by this approval: "block" rules and the write lock still stop it.
             { origin: 'app', preApproved: true },
@@ -792,7 +822,14 @@ export class StudioSession {
             operation,
             outcome: result.ok ? 'ok' : result.error.code,
           });
-          return result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error };
+          if (result.ok) return { ok: true, data: result.data };
+          // No answer is not "not applied": ask Live before anyone repeats it.
+          const checked = await this.reconcile(operation, { ...input, requestId }, result);
+          return {
+            ok: false,
+            error: result.error,
+            reconciled: 'reconciled' in checked ? checked.reconciled : undefined,
+          };
         },
       },
       (progress) => {
@@ -825,6 +862,16 @@ export class StudioSession {
     const confirmed = new Set<string>();
     const repeated: string[] = [];
     for (const step of previous.steps) {
+      if (step.status === 'failed' && step.reconciled === true) {
+        confirmed.add(step.id); // Live applied it even though the answer was lost
+        continue;
+      }
+      if (step.status === 'failed' && step.reconciled === null) {
+        throw new StudioMateError(
+          'CONFLICT',
+          `Live could not tell whether "${step.operation}" was applied: check the set before continuing`,
+        );
+      }
       if (step.status !== 'done') continue;
       const input = step.applied ?? step.args;
       const found = await verifyResult(step.operation, input, step.result, adapter, timeout())
@@ -1075,6 +1122,18 @@ function readOnlyReason(info: LiveSessionInfo | null) {
   if (!info.writesInstalled) return 'script-read-only' as const;
   if (!info.scriptUpToDate) return 'script-outdated' as const;
   return null;
+}
+
+/** What Live is busy with, for the header: the kind of long change and since when. */
+export interface LiveBusy {
+  kind: 'instrument' | 'device';
+  since: number;
+}
+
+function busyOf(live: AbletonLiveAdapter | null): LiveBusy | null {
+  const busy = live?.busyWith;
+  if (!busy) return null;
+  return { kind: busy.label.includes('instrument') ? 'instrument' : 'device', since: busy.since };
 }
 
 function messageOf(error: unknown): string {

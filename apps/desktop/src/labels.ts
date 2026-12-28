@@ -101,7 +101,13 @@ export function guidanceFor(code: string, message: string): Guidance {
       actions: [{ label: t('errors.seePermissions'), action: 'settings:permissions' }],
     };
   }
-  if (code === 'DISCONNECTED' || code === 'TIMEOUT') {
+  if (code === 'LIVE_BUSY') {
+    return { text: t('errors.liveBusy'), actions: [{ label: t('errors.retry'), action: 'retry' }] };
+  }
+  if (code === 'TIMEOUT') {
+    return { text: t('errors.timeout'), actions: [{ label: t('errors.retry'), action: 'retry' }] };
+  }
+  if (code === 'DISCONNECTED') {
     return {
       text: t('errors.disconnected'),
       actions: [{ label: t('errors.retry'), action: 'retry' }],

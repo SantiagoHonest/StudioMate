@@ -1,3 +1,8 @@
+import {
+  LAUNCH_QUANTIZATIONS,
+  MONITORING_STATES,
+  RECORD_QUANTIZATIONS,
+} from '@studiomate/contracts';
 import * as z from 'zod/v4';
 
 /** Everything coming from Live is untrusted input and is validated here. */
@@ -12,6 +17,51 @@ export const helloSchema = z.object({
   /** Absent in script 0.1.0, which cannot write. */
   writes: z.boolean().optional(),
   keyId: z.string().nullable().optional(),
+  /** 0.4: change kinds and read methods this script knows. */
+  changes: z.array(z.string()).optional(),
+  reads: z.array(z.string()).optional(),
+});
+
+const level = z.number().nullable();
+
+export const sessionSettingsSchema = z.object({
+  timeSignature: z.object({ numerator: z.int().nullable(), denominator: z.int().nullable() }),
+  launchQuantization: z.enum(LAUNCH_QUANTIZATIONS).nullable(),
+  recordQuantization: z.enum(RECORD_QUANTIZATIONS).nullable(),
+  metronome: z.boolean().nullable(),
+  sessionRecord: z.boolean().nullable(),
+  arrangementRecord: z.boolean().nullable(),
+  arrangementOverdub: z.boolean().nullable().optional(),
+  canCaptureMidi: z.boolean().nullable(),
+  isPlaying: z.boolean().nullable(),
+});
+
+export const locatorsSchema = z.object({
+  locators: z.array(z.object({ index: count, name: z.string(), timeBeats: level })),
+});
+
+export const performanceSchema = z.object({ averageCpu: level, peakCpu: level });
+
+export const metersSchema = z.object({
+  tracks: z.array(
+    z.object({
+      id: z.string(),
+      left: level,
+      right: level,
+      playingSlot: z.int().nullable(),
+      firedSlot: z.int().nullable(),
+    }),
+  ),
+  master: z.object({ left: level, right: level }),
+});
+
+export const routingSchema = z.object({
+  input: z.string().nullable(),
+  inputChannel: z.string().nullable(),
+  output: z.string().nullable(),
+  monitoring: z.enum(MONITORING_STATES).nullable(),
+  canBeArmed: z.boolean(),
+  arm: z.boolean().nullable(),
 });
 
 export const pairBeginSchema = z.object({ word: z.string(), expiresIn: count });
