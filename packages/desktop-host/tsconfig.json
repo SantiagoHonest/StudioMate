@@ -5,6 +5,7 @@
   "references": [
     { "path": "../contracts" },
     { "path": "../core" },
+    { "path": "../synthmate" },
     { "path": "../simulator" },
     { "path": "../ableton" },
     { "path": "../mcp-server" }

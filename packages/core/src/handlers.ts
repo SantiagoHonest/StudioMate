@@ -1,3 +1,4 @@
+import { arrangementClips } from './write-specs-import.js';
 import {
   OPERATIONS,
   StudioMateError,
@@ -154,6 +155,23 @@ export const handlers: Handlers = {
   },
 
   get_track_routing: ({ trackId }, context) => trackRouting(trackId, context),
+
+  async get_arrangement_clips({ trackId }, context) {
+    const [clips, { timeSignature }] = await Promise.all([
+      arrangementClips(trackId, context),
+      context.adapter.getTransport(context.signal),
+    ]);
+    return {
+      trackId,
+      clips: clips.map((clip) => ({
+        name: sanitizeName(clip.name),
+        startBar: beatsToBars(clip.startBeats, timeSignature) + 1,
+        endBar: beatsToBars(clip.endBeats, timeSignature) + 1,
+        isAudio: clip.isAudio,
+        noteCount: clip.noteCount,
+      })),
+    };
+  },
 
   async get_song_position(_input, { adapter, signal }) {
     const { isPlaying, songTimeBeats, loop, timeSignature, tempo } =

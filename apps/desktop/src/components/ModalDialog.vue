@@ -116,6 +116,7 @@ onBeforeUnmount(() => opener?.focus());
 
 .body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-3);
   padding: var(--space-4);

@@ -148,9 +148,12 @@ export async function buildPlan(
   inputs: PlanStepInput[],
   context: PlanContext,
   origin = 'app',
+  /** Only StudioMate Desktop's own features (the importer) pass a larger limit. */
+  maxSteps = MAX_PLAN_STEPS,
 ): Promise<Plan> {
-  if (inputs.length === 0 || inputs.length > MAX_PLAN_STEPS) {
-    throw new StudioMateError('INVALID_ARGUMENTS', `A plan has 1-${MAX_PLAN_STEPS} steps`);
+  const limit = Math.max(maxSteps, MAX_PLAN_STEPS);
+  if (inputs.length === 0 || inputs.length > limit) {
+    throw new StudioMateError('INVALID_ARGUMENTS', `A plan has 1-${String(limit)} steps`);
   }
   const ids = new Set<string>();
   const steps: PlanStep[] = inputs.map((input) => {
@@ -477,6 +480,17 @@ function simulateStep(
       state.plannedClips.set(`${target}:${String(slot)}`, { lengthBars, hasNotes: false });
       break;
     }
+    case 'import_midi_clip':
+    case 'import_audio_clip':
+      if (planned && planned.type !== (step.operation === 'import_midi_clip' ? 'midi' : 'audio')) {
+        issues.push(
+          step.operation === 'import_midi_clip'
+            ? 'MIDI parts go on a MIDI track'
+            : 'Audio files go on an audio track',
+        );
+      }
+      resources.newClips++;
+      break;
     case 'load_instrument':
       if (planned) {
         if (planned.type !== 'midi') issues.push('Instruments go on MIDI tracks');

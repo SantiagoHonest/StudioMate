@@ -12,6 +12,7 @@
   "dependencies": {
     "@studiomate/contracts": "workspace:*",
     "@studiomate/music": "workspace:*",
+    "@studiomate/synthmate": "workspace:*",
     "zod": "4.6.7"
   }
 }

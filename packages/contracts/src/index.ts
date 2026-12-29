@@ -7,3 +7,4 @@ export * from './operations.js';
 export * from './workflows.js';
 export * from './workflow-catalog.js';
 export * from './sound-design.js';
+export * from './studio-profiles.js';

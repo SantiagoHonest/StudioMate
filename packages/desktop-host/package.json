@@ -19,6 +19,7 @@
     "@studiomate/core": "workspace:*",
     "@studiomate/mcp-server": "workspace:*",
     "@studiomate/simulator": "workspace:*",
+    "@studiomate/synthmate": "workspace:*",
     "zod": "4.6.7"
   }
 }

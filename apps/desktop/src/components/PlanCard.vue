@@ -17,7 +17,9 @@ import { usePermissionsStore } from '../stores/permissions';
 import { useStudioStore } from '../stores/studio';
 import { useUiStore, type SettingsSection } from '../stores/ui';
 import type { PlanStep } from '../types';
+import PlanImport from './PlanImport.vue';
 import PlanMusic from './PlanMusic.vue';
+import PlanSound from './PlanSound.vue';
 import StepEditor from './StepEditor.vue';
 
 /**
@@ -180,6 +182,8 @@ async function resume(): Promise<void> {
     </p>
 
     <PlanMusic :plan="plan" />
+    <PlanImport :plan="plan" />
+    <PlanSound :plan="plan" />
 
     <ol class="steps">
       <li

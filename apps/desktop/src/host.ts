@@ -89,3 +89,27 @@ export function useTransport(next: HostTransport): void {
 }
 
 export const host = (): HostTransport => transport;
+
+/**
+ * Files dropped on the window (Tauri gives their paths). Outside StudioMate Desktop nothing
+ * is ever dropped. Only the importer listens, and it only accepts .smx packages.
+ */
+export function onDroppedFiles(listener: (paths: string[]) => void): () => void {
+  if (!('__TAURI_INTERNALS__' in window)) return () => undefined;
+  let stop: (() => void) | null = null;
+  let stopped = false;
+  void import('@tauri-apps/api/webview').then(({ getCurrentWebview }) =>
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === 'drop') listener(event.payload.paths);
+      })
+      .then((unlisten) => {
+        if (stopped) unlisten();
+        else stop = unlisten;
+      }),
+  );
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}

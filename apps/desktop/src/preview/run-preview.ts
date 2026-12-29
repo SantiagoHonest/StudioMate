@@ -1,5 +1,6 @@
 import { useActivityStore } from '../stores/activity';
 import { useChatStore } from '../stores/chat';
+import { useSynthmateStore } from '../stores/synthmate';
 import { useUiStore } from '../stores/ui';
 import { PREVIEW_SCRIPTS, type PreviewState } from './preview-host';
 
@@ -20,4 +21,9 @@ export async function runPreview(state: PreviewState): Promise<void> {
   if (state === 'settings') ui.openSettings('ableton');
   if (state === 'permissions') ui.openSettings('permissions');
   if (state === 'integrations') ui.openSettings('integrations');
+  if (state === 'import') {
+    const importer = useSynthmateStore();
+    await importer.openDialog();
+    await importer.choose('/preview/Downloads/ejemplo.smx');
+  }
 }

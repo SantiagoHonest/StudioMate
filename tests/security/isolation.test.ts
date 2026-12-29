@@ -119,6 +119,7 @@ describe('forbidden capabilities', () => {
       'desktop-host/policy-store.ts',
       'desktop-host/provider-settings.ts',
       'desktop-host/script-service.ts',
+      'desktop-host/synthmate-import.ts',
     ]);
   });
 
@@ -137,6 +138,7 @@ describe('forbidden capabilities', () => {
     // Each one is a reviewed change in changes.py; a new one must be added here on purpose.
     expect([...new Set(assignments)].sort()).toEqual([
       'created_clip.name',
+      'created_clip.warping',
       'created_scene.name',
       'created_track.name',
       'song.clip_trigger_quantization',
@@ -171,22 +173,24 @@ describe('forbidden capabilities', () => {
       expect(calls.sort()).toEqual(
         file === 'changes_live.py'
           ? ['capture_midi', 'set_or_delete_cue', 'stop_all_clips', 'stop_playing']
-          : file === 'changes.py'
-            ? [
-                'add_new_notes',
-                'create_audio_track',
-                'create_clip',
-                'create_midi_track',
-                'create_scene',
-                'duplicate_clip_to',
-                'duplicate_scene',
-                'fire',
-                'load_item',
-                'set_notes',
-                'start_playing',
-                'stop_playing',
-              ]
-            : [],
+          : file === 'changes_import.py'
+            ? ['add_new_notes', 'create_audio_clip', 'create_midi_clip', 'set_notes']
+            : file === 'changes.py'
+              ? [
+                  'add_new_notes',
+                  'create_audio_track',
+                  'create_clip',
+                  'create_midi_track',
+                  'create_scene',
+                  'duplicate_clip_to',
+                  'duplicate_scene',
+                  'fire',
+                  'load_item',
+                  'set_notes',
+                  'start_playing',
+                  'stop_playing',
+                ]
+              : [],
       );
     }
     // Nothing deletes, undoes or removes material.

@@ -17,13 +17,13 @@ cubiertos. «Bloqueantes» son las capacidades no implementadas, parciales o exc
 | P03 | Construir una progresión con voice leading | 6 | 67 % | 67 % | `midi.voice_leading`, `midi.inversions` |
 | P04 | Transformar un loop en varias escenas | 6 | 33 % | 67 % | `midi.variations`, `session.scene_props` |
 | P05 | Construir una variación rítmica | 5 | 40 % | 60 % | `midi.swing`, `midi.probability` |
-| P06 | Rediseñar un sonido | 6 | 17 % | 50 % | `inst.state_restore`, `listen.process_tap`, `auto.snapshots_ab` |
+| P06 | Rediseñar un sonido | 6 | 17 % | 67 % | `inst.state_restore`, `listen.process_tap` |
 | P07 | Crear una cadena de efectos | 5 | 20 % | 80 % | `tracks.returns` |
 | P08 | Analizar bombo y bajo | 6 | 17 % | 33 % | `listen.track_capture`, `mix.spectral`, `tracks.buses_sidechain`, `mix.ab_matched` |
-| P09 | Comparación A/B | 5 | 0 % | 20 % | `auto.snapshots_ab`, `master.loudness`, `mix.ab_matched`, `inst.state_restore` |
+| P09 | Comparación A/B | 5 | 0 % | 40 % | `master.loudness`, `mix.ab_matched`, `inst.state_restore` |
 | P10 | Preparar una actuación en directo | 7 | 29 % | 57 % | `session.scene_props`, `perf.recovery`, `perf.hands_free` |
 | P11 | Exportar stems | 3 | 33 % | 33 % | `master.stems`, `master.verify_files` |
-| P12 | Importar un proyecto de SynthMate | 6 | 50 % | 67 % | `int.synthmate_import`, `audio.import` |
+| P12 | Importar un proyecto de SynthMate | 6 | 50 % | 100 % | — |
 | P13 | Analizar una sesión mediante MusicLens | 4 | 0 % | 25 % | `arr.read_timeline`, `listen.process_tap`, `listen.musiclens` |
 | P14 | Resolver errores de routing | 6 | 33 % | 67 % | `tracks.routing`, `tracks.routing` |
 | P15 | Optimizar recursos | 4 | 25 % | 50 % | `tracks.freeze`, `tracks.bounce` |
@@ -34,7 +34,7 @@ cubiertos. «Bloqueantes» son las capacidades no implementadas, parciales o exc
 | P20 | Sidechain bombo-bajo | 4 | 0 % | 50 % | `tracks.buses_sidechain`, `listen.track_capture` |
 | P21 | Pasar de loop a canción | 5 | 20 % | 40 % | `arr.session_to_arrangement`, `arr.duplicate_section`, `arr.full_arrangement` |
 | P22 | Capturar una idea improvisada | 3 | 33 % | 100 % | — |
-| P23 | Preparar audio importado | 4 | 0 % | 0 % | `audio.import`, `audio.warp`, `audio.warp_markers`, `audio.transpose` |
+| P23 | Preparar audio importado | 4 | 0 % | 25 % | `audio.warp`, `audio.warp_markers`, `audio.transpose` |
 | P24 | Instrumento sampleado desde una grabación | 3 | 67 % | 67 % | `audio.to_sampler` |
 | P25 | Sesión adaptada a la edición | 3 | 33 % | 33 % | `res.adaptive_templates`, `session.templates` |
 | P26 | Cambiar de proyecto con un plan pendiente (E6) | 3 | 33 % | 67 % | `perf.recovery` |
@@ -136,9 +136,9 @@ Criterios de éxito: Estado inicial guardado; Cambios audibles; Restauración ex
 | Ajustar parámetros | `inst.parameters` | `implemented` | B |
 | Ajustar macros del rack | `inst.macros` | `implemented` | B |
 | Escuchar antes y después | `listen.process_tap` | `not-implemented` | C |
-| Comparar A/B | `auto.snapshots_ab` | `not-implemented` | C |
+| Comparar A/B | `auto.snapshots_ab` | `simulator-only` | C |
 
-Cobertura: 1/6 pasos en Live real, 3/6 implementados.
+Cobertura: 1/6 pasos en Live real, 4/6 implementados.
 
 ## P07. Crear una cadena de efectos
 
@@ -181,13 +181,13 @@ Criterios de éxito: Ambos estados recuperables; Diferencia de loudness compensa
 
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
-| Snapshot A | `auto.snapshots_ab` | `not-implemented` | C |
+| Snapshot A | `auto.snapshots_ab` | `simulator-only` | C |
 | Aplicar B | `inst.parameters` | `implemented` | B |
 | Medir ambas | `master.loudness` | `not-implemented` | C |
 | Igualar volumen | `mix.ab_matched` | `not-implemented` | C |
 | Conservar o descartar | `inst.state_restore` | `not-implemented` | C |
 
-Cobertura: 0/5 pasos en Live real, 1/5 implementados.
+Cobertura: 0/5 pasos en Live real, 2/5 implementados.
 
 ## P10. Preparar una actuación en directo
 
@@ -229,14 +229,14 @@ Criterios de éxito: Pistas nuevas; Audio y MIDI en su sitio; Tempo correcto.
 
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
-| Leer el paquete | `int.synthmate_import` | `not-implemented` | C |
+| Leer el paquete | `int.synthmate_import` | `simulator-only` | B |
 | Ajustar tempo | `session.tempo` | `verified-live` | A |
 | Crear pistas de audio | `tracks.create_audio` | `simulator-only` | B |
-| Importar audio | `audio.import` | `not-implemented` | B |
+| Importar audio | `audio.import` | `simulator-only` | B |
 | Crear pistas MIDI | `tracks.create_midi` | `verified-live` | A |
 | Escribir MIDI | `midi.write_new_notes` | `verified-live` | A |
 
-Cobertura: 3/6 pasos en Live real, 4/6 implementados.
+Cobertura: 3/6 pasos en Live real, 6/6 implementados.
 
 ## P13. Analizar una sesión mediante MusicLens
 
@@ -398,12 +398,12 @@ Criterios de éxito: Clip nuevo; Warp correcto; Transposición correcta.
 
 | Paso | Capacidad | Estado | Clase |
 | --- | --- | --- | --- |
-| Importar | `audio.import` | `not-implemented` | B |
+| Importar | `audio.import` | `simulator-only` | B |
 | Warp | `audio.warp` | `not-implemented` | B |
 | Warp markers | `audio.warp_markers` | `not-implemented` | B |
 | Transponer | `audio.transpose` | `not-implemented` | B |
 
-Cobertura: 0/4 pasos en Live real, 0/4 implementados.
+Cobertura: 0/4 pasos en Live real, 1/4 implementados.
 
 ## P24. Instrumento sampleado desde una grabación
 

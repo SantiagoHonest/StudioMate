@@ -21,8 +21,11 @@
 | 06d | M2: paquete `music` y 15 flujos musicales | Hecho en simulación (E3–E11) |
 | 06e | M2.5 diseño sonoro acotado; M3 prototipo de análisis | Simulación y señales sintéticas |
 | 06f | Sesión única de validación en Live | [Preparada](../testing/VALIDATION_SESSION.md) |
-| 07 | Firma, notarización e instalador distribuible | Pendiente (cuenta de desarrollador de Apple) |
-| 08 | Adaptadores SynthMate y MusicLens | Diseño ([M2.5](../professional/SOUND_DESIGN_M25.md)); pendiente |
+| 07a | 1.0 RC1: importar desde SynthMate (`.smx`), Remote Script 0.5, A/B de sonido, plantillas y perfiles | Hecho en simulación y Live falso; **0.5 sin instalar** |
+| 07b | Validación única A/B/C (~25 min) | [Preparada](../testing/VALIDATION_SESSION.md) |
+| 07c | Cambios en SynthMate (ritmo declarado, MIDI interpretado, mezcla en dB, compás) | [Propuestos](../integrations/SYNTHMATE_REQUIRED_CHANGES.md) a su equipo |
+| 08 | Firma Developer ID, notarización e instalador distribuible | Pendiente (cuenta de desarrollador de Apple, decisión del propietario) |
+| 09 | Adaptador MusicLens, analizador propio, masterización | Aplazado (congelación de alcance del Prompt 07) |
 
 **Siguiente paso:** la [sesión única de validación](../testing/VALIDATION_SESSION.md): instalar el
 DMG y el script 0.4.0 (con autorización) sobre un set desechable y recorrer la lista.

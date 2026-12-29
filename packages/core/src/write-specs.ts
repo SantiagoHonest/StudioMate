@@ -26,6 +26,7 @@ import {
   validateNotes,
 } from './music.js';
 import type { WriteOperation } from './policy.js';
+import { IMPORT_WRITE_SPECS } from './write-specs-import.js';
 import { LIVE_WRITE_SPECS } from './write-specs-live.js';
 
 export interface WriteContext {
@@ -61,6 +62,8 @@ export const NEEDS_STOPPED: readonly WriteOperation[] = [
   'insert_effect',
   'set_time_signature',
   'add_locator',
+  'import_midi_clip',
+  'import_audio_clip',
 ];
 const QUANTIZE_GRIDS = { '1/4': 1, '1/8': 0.5, '1/16': 0.25, '1/32': 0.125 } as const;
 const NOTE_PAGE = 256;
@@ -208,6 +211,7 @@ const targetOf = (input: { trackId: string; targetTrackId?: string | undefined }
 
 export const WRITE_SPECS: Specs = {
   ...LIVE_WRITE_SPECS,
+  ...IMPORT_WRITE_SPECS,
   set_tempo: {
     preview: async ({ tempo }, context) => [
       { field: 'tempo', before: (await transport(context)).tempo, after: tempo },

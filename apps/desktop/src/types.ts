@@ -269,3 +269,108 @@ export interface OperationResult {
   verified?: boolean;
   requestId?: string;
 }
+
+// --- Importar desde SynthMate ---
+
+export type ImportMode = 'sound' | 'editing' | 'hybrid';
+export type LayerRepresentation = 'audio' | 'midi' | 'both' | 'skip';
+export type ImportFidelity = 'exact' | 'exact-after-step' | 'approximate' | 'reference' | 'none';
+
+export interface PackageCandidate {
+  path: string;
+  name: string;
+  bytes: number;
+  modified: number;
+}
+
+export interface ImportLayerRow {
+  id: string;
+  label: string;
+  engine: string;
+  representation: LayerRepresentation;
+  options: LayerRepresentation[];
+  fidelity: ImportFidelity;
+  notes: string[];
+  tracks: number;
+  instrument: string | null;
+}
+
+export interface ImportPlanFacts {
+  kind: 'synthmate-import';
+  project: string;
+  mode: ImportMode;
+  layers: ImportLayerRow[];
+  tracksNeeded: number;
+  tracksAvailable: number | null;
+  overLimit: boolean;
+  strategies: string[];
+  manualSteps: string[];
+  notes: string[];
+  steps?: number;
+  folder?: string;
+}
+
+interface AudioSummary {
+  path: string;
+  seconds: number;
+  sampleRate: number;
+  channels: number;
+  bits: number;
+}
+
+export interface SmxLayerSummary {
+  id: string;
+  label: string;
+  engine: string;
+  declared: boolean;
+  midi: { path: string; notes: number; endBeats: number } | null;
+  stem: AudioSummary | null;
+  frozen: AudioSummary | null;
+  surge: { state: string | null; patch: string | null } | null;
+  sfz: string | null;
+  sound: { identity: string | null; label: string | null; stemSound: string | null };
+  liveModes: string[];
+  muted: boolean;
+}
+
+export interface SmxSummary {
+  fileName: string;
+  bytes: number;
+  version: number;
+  app: string;
+  createdAt: string | null;
+  project: { id: string; name: string };
+  tempo: number;
+  beatsPerBar: number;
+  denominator: number;
+  lengthBars: number;
+  sections: { name: string; startBar: number; bars: number }[];
+  layers: SmxLayerSummary[];
+  mixReference: AudioSummary | null;
+  dependencies: { name: string; version?: string; required?: boolean; why?: string }[];
+  caveats: string[];
+  files: { path: string; bytes: number; state: string; reason?: string }[];
+  fileCount: number;
+  warnings: string[];
+}
+
+export interface ImportPreview {
+  inspection: SmxSummary;
+  plan: ImportPlanFacts;
+}
+
+export interface SoundEntry {
+  id: string;
+  planId: string;
+  goal: string;
+  at: number;
+  changes: { name: string; before: number; after: number }[];
+  side: 'A' | 'B';
+}
+
+export interface SoundSwitchResult {
+  side: 'A' | 'B';
+  applied: number;
+  kept: string[];
+  already: number;
+}

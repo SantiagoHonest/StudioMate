@@ -1,3 +1,4 @@
+import { templateWorkflowSchema } from './studio-profiles.js';
 import type * as z from 'zod/v4';
 import type { OperationName } from './operations.js';
 import {
@@ -236,6 +237,47 @@ export const WORKFLOWS = {
     failure: PLAN_FAILURE,
     alternatives: ['set_track_color one by one'],
     keywords: ['organiza', 'organize', 'colores', 'colors', 'ordena'],
+  },
+  prepare_template: {
+    title: 'Session template',
+    description:
+      'Prepares a session from a template: free-sketch (sketching), organic-piano (piano, strings, ambience), electronic-live (drums, bass, lead, pad) or synthmate-studio (working next to SynthMate). Uses only the native sounds this Live has, fits the free tracks, never touches existing material and is not a saved .als: save it from Live as a template. Needs Remote Script 0.4.',
+    kind: 'plan',
+    input: templateWorkflowSchema,
+    produces: [
+      'set_tempo',
+      'set_metronome',
+      'set_launch_quantization',
+      'create_midi_track',
+      'create_audio_track',
+      'load_instrument',
+      'set_track_monitoring',
+      'set_track_arm',
+      'rename_scene',
+    ],
+    preconditions: [
+      'Remote Script 0.4',
+      'Transport stopped (new tracks, tempo)',
+      'Track limit of the edition (Lite: 8)',
+    ],
+    verification: PLAN_VERIFICATION,
+    failure: PLAN_FAILURE,
+    alternatives: [
+      'prepare_session for named MIDI tracks only',
+      'Save the result in Live with File › Save Live Set As Template',
+    ],
+    keywords: [
+      'plantilla',
+      'template',
+      'sketch',
+      'boceto',
+      'piano',
+      'electrónica',
+      'electronic',
+      'synthmate',
+      'empezar',
+      'sesión nueva',
+    ],
   },
   prepare_looping_session: {
     title: 'Looping session',

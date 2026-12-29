@@ -269,15 +269,15 @@
     "byClass": {
       "A": 16,
       "E": 20,
-      "C": 44,
-      "B": 67,
+      "C": 43,
+      "B": 68,
       "D": 6
     },
     "byStatus": {
       "verified-live": 16,
-      "not-implemented": 89,
+      "not-implemented": 85,
       "excluded": 6,
-      "simulator-only": 17,
+      "simulator-only": 21,
       "implemented": 13,
       "partial": 12
     }
@@ -647,7 +647,7 @@
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": "E1 verificado en Live; la persona aún no puede guardar plantillas propias.",
+      "limitations": "E1 verificado en Live; prepare_template (4 plantillas, 8 perfiles) solo en el simulador. Plantillas declarativas: guardarlas como .als es un paso en Live.",
       "complexity": "M",
       "dependencies": [],
       "needsAudio": false,
@@ -658,9 +658,12 @@
       "sources": ["exp-live", "repo-workflows"],
       "studiomateOperations": [
         "create_midi_track",
+        "create_audio_track",
+        "load_instrument",
         "create_empty_midi_clip",
         "set_track_arm",
-        "set_tempo"
+        "set_tempo",
+        "rename_scene"
       ]
     },
     {
@@ -1799,24 +1802,24 @@
       "name": "Importar audio",
       "description": "Traer un archivo a un clip.",
       "useCase": "Importar stems de SynthMate.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
-      "method": "ClipSlot.create_audio_clip(ruta) / Track.create_audio_clip(ruta, posición)",
+      "method": "Track.create_audio_clip(ruta, posición) en el Arrangement, sin Warp",
       "alternatives": [],
       "editions": "lite+",
       "access": "write",
       "reversibility": "undo-live",
       "risk": "medium",
-      "limitations": "Ruta absoluta: StudioMate solo debería ofrecer archivos de carpetas autorizadas.",
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Solo archivos de ~/Music/StudioMate/Imports/<importación>/ (el script construye la ruta y la comprueba); solo lo propone el importador de Desktop.",
       "complexity": "M",
-      "dependencies": ["Política de carpetas aprobadas"],
+      "dependencies": ["Carpeta de importaciones de StudioMate"],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["lom-track"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "lom-track"],
+      "studiomateOperations": ["import_audio_clip"]
     },
     {
       "id": "audio.trim",
@@ -2274,24 +2277,24 @@
       "name": "Crear clips en Arrangement",
       "description": "Escribir directamente en el timeline.",
       "useCase": "Bajo en la sección B.",
-      "status": "not-implemented",
+      "status": "simulator-only",
       "class": "B",
-      "method": "Track.create_midi_clip(inicio, duración) (12.1.10+), create_audio_clip",
+      "method": "Track.create_midi_clip(inicio, duración) (12.1.10+), create_audio_clip; Track.arrangement_clips",
       "alternatives": [],
       "editions": "lite+",
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Solo donde la pista no tiene clip; el clip nace con sus notas (hasta 8192).",
       "complexity": "M",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["rn-live12", "lom-track"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["exp-fake", "exp-sim", "rn-live12", "lom-track"],
+      "studiomateOperations": ["import_midi_clip", "get_arrangement_clips"]
     },
     {
       "id": "arr.session_to_arrangement",
@@ -3029,25 +3032,25 @@
       "category": "automation",
       "name": "Snapshots y comparación A/B",
       "description": "Comparar dos estados.",
-      "useCase": "Elegir entre dos mezclas.",
-      "status": "not-implemented",
+      "useCase": "Volver al sonido anterior y alternar A/B tras un cambio de sonido.",
+      "status": "simulator-only",
       "class": "C",
-      "method": "Snapshots de StudioMate; A/B de dispositivo (12.3) solo vía API de Max for Live",
+      "method": "Memoria de parámetros por plan en desktop-host; A/B con set_device_parameter",
       "alternatives": [],
       "editions": "lite+",
       "access": "write",
       "reversibility": "compensable",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador: solo parámetros que cambió StudioMate y que siguen en su valor; sin volumen igualado ni mezclas completas.",
       "complexity": "M",
       "dependencies": [],
       "needsAudio": false,
       "needsRealTest": true,
       "priority": "P1",
       "confidence": "medium",
-      "evidenceKind": "official",
-      "sources": ["rn-live12"],
-      "studiomateOperations": []
+      "evidenceKind": "experimental",
+      "sources": ["rn-live12", "exp-sim"],
+      "studiomateOperations": ["set_device_parameter"]
     },
     {
       "id": "auto.capture_automation",
@@ -4057,24 +4060,24 @@
       "name": "Importar un paquete de SynthMate",
       "description": "Traer una idea de SynthMate a Live.",
       "useCase": "De boceto a producción.",
-      "status": "not-implemented",
-      "class": "C",
-      "method": "Paquete (FLAC/SFZ/MIDI + manifiesto) → clips nuevos",
+      "status": "simulator-only",
+      "class": "B",
+      "method": "Paquete .smx v1/v2 de SynthMate (zip sin compresión, manifiesto, MIDI, stems WAV, FLAC, .fxp, SFZ) → plan de pistas y clips en el Arrangement",
       "alternatives": [],
       "editions": "lite+",
       "access": "write",
       "reversibility": "undo-live",
       "risk": "low",
-      "limitations": null,
+      "limitations": "Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Probado con paquetes sintéticos y la lectura de un paquete real de SynthMate; la importación real en Live, pendiente. Surge XT: paso manual (cargar el plugin y abrir su .fxp).",
       "complexity": "L",
-      "dependencies": ["Contrato de paquete por definir", "audio.import"],
+      "dependencies": ["audio.import", "arr.create_clips"],
       "needsAudio": false,
       "needsRealTest": true,
-      "priority": "P2",
-      "confidence": "low",
-      "evidenceKind": "hypothesis",
-      "sources": ["repo-session"],
-      "studiomateOperations": []
+      "priority": "P1",
+      "confidence": "medium",
+      "evidenceKind": "experimental",
+      "sources": ["exp-sim", "exp-fake", "repo-session"],
+      "studiomateOperations": ["import_midi_clip", "import_audio_clip"]
     },
     {
       "id": "int.chordleading",
@@ -4436,17 +4439,17 @@
         {
           "action": "Comparar A/B",
           "capability": "auto.snapshots_ab",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "C"
         }
       ],
       "coverage": {
         "steps": 6,
         "verifiedLive": 1,
-        "implemented": 3,
+        "implemented": 4,
         "verifiedLivePercent": 17,
-        "implementedPercent": 50,
-        "blocking": ["inst.state_restore", "listen.process_tap", "auto.snapshots_ab"]
+        "implementedPercent": 67,
+        "blocking": ["inst.state_restore", "listen.process_tap"]
       }
     },
     {
@@ -4569,7 +4572,7 @@
         {
           "action": "Snapshot A",
           "capability": "auto.snapshots_ab",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "C"
         },
         {
@@ -4600,10 +4603,10 @@
       "coverage": {
         "steps": 5,
         "verifiedLive": 0,
-        "implemented": 1,
+        "implemented": 2,
         "verifiedLivePercent": 0,
-        "implementedPercent": 20,
-        "blocking": ["auto.snapshots_ab", "master.loudness", "mix.ab_matched", "inst.state_restore"]
+        "implementedPercent": 40,
+        "blocking": ["master.loudness", "mix.ab_matched", "inst.state_restore"]
       }
     },
     {
@@ -4712,8 +4715,8 @@
         {
           "action": "Leer el paquete",
           "capability": "int.synthmate_import",
-          "status": "not-implemented",
-          "class": "C"
+          "status": "simulator-only",
+          "class": "B"
         },
         {
           "action": "Ajustar tempo",
@@ -4730,7 +4733,7 @@
         {
           "action": "Importar audio",
           "capability": "audio.import",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -4749,10 +4752,10 @@
       "coverage": {
         "steps": 6,
         "verifiedLive": 3,
-        "implemented": 4,
+        "implemented": 6,
         "verifiedLivePercent": 50,
-        "implementedPercent": 67,
-        "blocking": ["int.synthmate_import", "audio.import"]
+        "implementedPercent": 100,
+        "blocking": []
       }
     },
     {
@@ -5180,7 +5183,7 @@
         {
           "action": "Importar",
           "capability": "audio.import",
-          "status": "not-implemented",
+          "status": "simulator-only",
           "class": "B"
         },
         {
@@ -5205,10 +5208,10 @@
       "coverage": {
         "steps": 4,
         "verifiedLive": 0,
-        "implemented": 0,
+        "implemented": 1,
         "verifiedLivePercent": 0,
-        "implementedPercent": 0,
-        "blocking": ["audio.import", "audio.warp", "audio.warp_markers", "audio.transpose"]
+        "implementedPercent": 25,
+        "blocking": ["audio.warp", "audio.warp_markers", "audio.transpose"]
       }
     },
     {

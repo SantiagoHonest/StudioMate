@@ -35,8 +35,8 @@ documentadas para Max for Live; usarlas desde un Remote Script Python exige prob
 | Clase | Capacidades |
 | --- | --- |
 | A | 16 |
-| B | 67 |
-| C | 44 |
+| B | 68 |
+| C | 43 |
 | D | 6 |
 | E | 20 |
 
@@ -44,9 +44,9 @@ documentadas para Max for Live; usarlas desde un Remote Script Python exige prob
 | --- | --- |
 | `verified-live` | 16 |
 | `implemented` | 13 |
-| `simulator-only` | 17 |
+| `simulator-only` | 21 |
 | `partial` | 12 |
-| `not-implemented` | 89 |
+| `not-implemented` | 85 |
 | `excluded` | 6 |
 
 ## 3.1 Sesión
@@ -256,10 +256,10 @@ Preparar una sesión tipo con una frase. Caso profesional: E1: 85 BPM, cuatro pi
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: M.
 - Dependencias: —
-- Limitaciones: E1 verificado en Live; la persona aún no puede guardar plantillas propias.
+- Limitaciones: E1 verificado en Live; prepare_template (4 plantillas, 8 perfiles) solo en el simulador. Plantillas declarativas: guardarlas como .als es un paso en Live.
 - Prueba en Live real: necesaria
 - Evidencia (Verificación experimental): Live 12.4.17 Lite real: historial local de StudioMate (2026-12-27/28), E1 y E2 completados; packages/core/src/workflows.ts y music.ts
-- Operaciones: `create_midi_track`, `create_empty_midi_clip`, `set_track_arm`, `set_tempo`
+- Operaciones: `create_midi_track`, `create_audio_track`, `load_instrument`, `create_empty_midi_clip`, `set_track_arm`, `set_tempo`, `rename_scene`
 
 ### Deshacer y rehacer desde StudioMate (`session.undo`)
 
@@ -852,7 +852,7 @@ Grabar exactamente N compases. Caso profesional: Loops de 4 compases.
 
 | Capacidad | Estado | Clase | Ediciones | Acceso | Prioridad | Confianza |
 | --- | --- | --- | --- | --- | --- | --- |
-| Importar audio | `not-implemented` | B | lite+ | Escritura | P1 | Media |
+| Importar audio | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Recorte (marcadores de clip) | `partial` | B | lite+ | Escritura | P2 | Media |
 | Fades | `not-implemented` | E | lite+ | Escritura | P3 | Baja |
 | Warp y modo de warp | `not-implemented` | B | lite+ | Escritura | P2 | Media |
@@ -874,13 +874,14 @@ Grabar exactamente N compases. Caso profesional: Loops de 4 compases.
 
 Traer un archivo a un clip. Caso profesional: Importar stems de SynthMate.
 
-- Método principal: ClipSlot.create_audio_clip(ruta) / Track.create_audio_clip(ruta, posición)
+- Método principal: Track.create_audio_clip(ruta, posición) en el Arrangement, sin Warp
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: medium. Complejidad: M.
-- Dependencias: Política de carpetas aprobadas
-- Limitaciones: Ruta absoluta: StudioMate solo debería ofrecer archivos de carpetas autorizadas.
+- Dependencias: Carpeta de importaciones de StudioMate
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Solo archivos de ~/Music/StudioMate/Imports/<importación>/ (el script construye la ruta y la comprueba); solo lo propone el importador de Desktop.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Operaciones: `import_audio_clip`
 
 ### Recorte (marcadores de clip) (`audio.trim`)
 
@@ -1069,7 +1070,7 @@ Melodía o armonía de un audio. Caso profesional: Transcribir una idea cantada.
 | --- | --- | --- | --- | --- | --- | --- |
 | Leer el timeline | `not-implemented` | B | lite+ | Lectura | P1 | Media |
 | Leer notas de clips de Arrangement | `not-implemented` | B | lite+ | Lectura | P1 | Media |
-| Crear clips en Arrangement | `not-implemented` | B | lite+ | Escritura | P1 | Media |
+| Crear clips en Arrangement | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Session → Arrangement | `not-implemented` | B | lite+ | Escritura | P1 | Media |
 | Duplicar secciones | `not-implemented` | C | lite+ | Escritura | P2 | Media |
 | Loop de Arrangement | `simulator-only` | B | lite+ | Escritura | P1 | Media |
@@ -1104,12 +1105,14 @@ Contenido MIDI del timeline. Caso profesional: Analizar un arreglo.
 
 Escribir directamente en el timeline. Caso profesional: Bajo en la sección B.
 
-- Método principal: Track.create_midi_clip(inicio, duración) (12.1.10+), create_audio_clip
+- Método principal: Track.create_midi_clip(inicio, duración) (12.1.10+), create_audio_clip; Track.arrangement_clips
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: M.
 - Dependencias: —
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Solo donde la pista no tiene clip; el clip nace con sus notas (hasta 8192).
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live 12 Release Notes (12.0–12.4.17)](https://www.ableton.com/en/release-notes/live-12/); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Evidencia (Verificación experimental): Script real contra Live falso (tests/live-bridge); Simulador y tests unitarios (tests/unit); [Live 12 Release Notes (12.0–12.4.17)](https://www.ableton.com/en/release-notes/live-12/); [Live Object Model: Track (Cycling ’74)](https://docs.cycling74.com/apiref/lom/track/)
+- Operaciones: `import_midi_clip`, `get_arrangement_clips`
 
 ### Session → Arrangement (`arr.session_to_arrangement`)
 
@@ -1419,7 +1422,7 @@ Control profundo del sinte abierto. Caso profesional: Rediseñar un sonido de Su
 | Curvas e interpolación | `not-implemented` | E | lite+ | Escritura | P3 | Baja |
 | Modulación de parámetros | `not-implemented` | D | suite | Escritura | P3 | Media |
 | Evolución de sonidos | `not-implemented` | C | lite+ | Escritura | P3 | Baja |
-| Snapshots y comparación A/B | `not-implemented` | C | lite+ | Escritura | P1 | Media |
+| Snapshots y comparación A/B | `simulator-only` | C | lite+ | Escritura | P1 | Media |
 | Capture Automation (Live 13) | `not-implemented` | D | live13 | Escritura | P3 | Baja |
 
 ### Envolventes de clip (`auto.clip_envelopes`)
@@ -1480,14 +1483,16 @@ Un sonido que cambia a lo largo de la sección. Caso profesional: Tensión antes
 
 ### Snapshots y comparación A/B (`auto.snapshots_ab`)
 
-Comparar dos estados. Caso profesional: Elegir entre dos mezclas.
+Comparar dos estados. Caso profesional: Volver al sonido anterior y alternar A/B tras un cambio de sonido.
 
-- Método principal: Snapshots de StudioMate; A/B de dispositivo (12.3) solo vía API de Max for Live
+- Método principal: Memoria de parámetros por plan en desktop-host; A/B con set_device_parameter
 - Alternativas: —
 - Reversibilidad: StudioMate puede restaurar el estado guardado. Riesgo: low. Complejidad: M.
 - Dependencias: —
+- Limitaciones: Probado en el simulador: solo parámetros que cambió StudioMate y que siguen en su valor; sin volumen igualado ni mezclas completas.
 - Prueba en Live real: necesaria
-- Evidencia (Documentación oficial): [Live 12 Release Notes (12.0–12.4.17)](https://www.ableton.com/en/release-notes/live-12/)
+- Evidencia (Verificación experimental): [Live 12 Release Notes (12.0–12.4.17)](https://www.ableton.com/en/release-notes/live-12/); Simulador y tests unitarios (tests/unit)
+- Operaciones: `set_device_parameter`
 
 ### Capture Automation (Live 13) (`auto.capture_automation`)
 
@@ -2020,7 +2025,7 @@ Armonía, ritmo, secciones y mentoría. Caso profesional: Analizar una sesión.
 
 | Capacidad | Estado | Clase | Ediciones | Acceso | Prioridad | Confianza |
 | --- | --- | --- | --- | --- | --- | --- |
-| Importar un paquete de SynthMate | `not-implemented` | C | lite+ | Escritura | P2 | Baja |
+| Importar un paquete de SynthMate | `simulator-only` | B | lite+ | Escritura | P1 | Media |
 | Conocimiento armónico (ChordLeading) | `not-implemented` | C | lite+ | Escritura | P1 | Baja |
 | Control en vivo de SynthMate | `not-implemented` | C | lite+ | Escritura | P3 | Baja |
 
@@ -2028,12 +2033,14 @@ Armonía, ritmo, secciones y mentoría. Caso profesional: Analizar una sesión.
 
 Traer una idea de SynthMate a Live. Caso profesional: De boceto a producción.
 
-- Método principal: Paquete (FLAC/SFZ/MIDI + manifiesto) → clips nuevos
+- Método principal: Paquete .smx v1/v2 de SynthMate (zip sin compresión, manifiesto, MIDI, stems WAV, FLAC, .fxp, SFZ) → plan de pistas y clips en el Arrangement
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: L.
-- Dependencias: Contrato de paquete por definir; audio.import
+- Dependencias: audio.import; arr.create_clips
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Probado con paquetes sintéticos y la lectura de un paquete real de SynthMate; la importación real en Live, pendiente. Surge XT: paso manual (cargar el plugin y abrir su .fxp).
 - Prueba en Live real: necesaria
-- Evidencia (Hipótesis): packages/desktop-host/src/session.ts
+- Evidencia (Verificación experimental): Simulador y tests unitarios (tests/unit); Script real contra Live falso (tests/live-bridge); packages/desktop-host/src/session.ts
+- Operaciones: `import_midi_clip`, `import_audio_clip`
 
 ### Conocimiento armónico (ChordLeading) (`int.chordleading`)
 

@@ -65,8 +65,42 @@ def mixer():
     return Obj(volume=volume(), panning=pan(), sends=[volume(0.0), volume(0.0)])
 
 
+class ArrangementClip(MidiClip):
+    @property
+    def end_time(self):
+        return self.start_time + self.length
+
+
+def _arrangement(track_obj):
+    """Live 12's Arrangement clip creation on a track; refuses what Live would cover."""
+
+    def create_midi_clip(start, length):
+        if not track_obj.has_midi_input:
+            raise RuntimeError("not a MIDI track")
+        clip = ArrangementClip(name="", start_time=start, length=length, is_midi_clip=True, is_audio_clip=False)
+        track_obj.arrangement_clips.append(clip)
+        return clip
+
+    def create_audio_clip(path, start):
+        if track_obj.has_midi_input:
+            raise RuntimeError("not an audio track")
+        import os
+        if not os.path.isfile(path):
+            raise RuntimeError("no such file")
+        # Live warps long files by default ("Auto-Warp Long Samples"): the script must undo it.
+        clip = ArrangementClip(name=os.path.basename(path), start_time=start, length=8.0,
+                               is_midi_clip=False, is_audio_clip=True, warping=True, file_path=path)
+        track_obj.arrangement_clips.append(clip)
+        return clip
+
+    track_obj.arrangement_clips = []
+    track_obj.create_midi_clip = create_midi_clip
+    track_obj.create_audio_clip = create_audio_clip
+    return track_obj
+
+
 def track(ptr, name, midi, devices, slots):
-    return Obj(
+    return _arrangement(Obj(
         _live_ptr=ptr,
         name=name,
         has_midi_input=midi,
@@ -85,7 +119,7 @@ def track(ptr, name, midi, devices, slots):
         output_meter_left=0.0,
         output_meter_right=0.0,
         stop_all_clips=lambda: None,
-    )
+    ))
 
 
 def folder(name, children=()):

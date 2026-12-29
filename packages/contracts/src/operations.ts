@@ -611,7 +611,10 @@ export const OPERATIONS = {
       importId: z.string().regex(IMPORT_ID_PATTERN),
       file: z.string().regex(IMPORT_FILE_PATTERN),
       startBar: z.int().min(1).max(9999),
-      lengthBeats: z.number().positive().max(LIMITS.importLengthBars * 16),
+      lengthBeats: z
+        .number()
+        .positive()
+        .max(LIMITS.importLengthBars * 16),
       name: name.optional(),
     }),
   },
@@ -623,7 +626,10 @@ export type OperationName = keyof typeof OPERATIONS;
  * Operations only StudioMate Desktop's own features propose (the SynthMate importer): they are
  * not MCP tools, the assistant never gets them and an external plan with them is refused.
  */
-export const APP_ONLY_OPERATIONS: readonly OperationName[] = ['import_midi_clip', 'import_audio_clip'];
+export const APP_ONLY_OPERATIONS: readonly OperationName[] = [
+  'import_midi_clip',
+  'import_audio_clip',
+];
 
 /**
  * How long Live may take, by kind of work. A query answers at once; loading an instrument or a

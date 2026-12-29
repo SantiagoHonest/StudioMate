@@ -10,6 +10,7 @@ import * as z from 'zod/v4';
 import { analyzeClip, compareClips, inspectSignalChain } from './workflow-inspect.js';
 import { prepareLoopingSession, preparePerformanceSession } from './workflow-live.js';
 import { shapeSound } from './sound-design.js';
+import { prepareTemplate } from './workflow-template.js';
 import {
   createClipVariations,
   createRhythmPattern,
@@ -39,6 +40,7 @@ const RUNNERS: Record<WorkflowName, Runner> = {
   create_scene_variation: createSceneVariation,
   prepare_instrument_track: prepareInstrumentTrack,
   organize_session: organizeSession,
+  prepare_template: prepareTemplate,
   prepare_looping_session: prepareLoopingSession,
   prepare_performance_session: preparePerformanceSession,
   shape_sound: shapeSound,

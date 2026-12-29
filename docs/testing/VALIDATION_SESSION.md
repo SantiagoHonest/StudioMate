@@ -1,134 +1,91 @@
-# Sesión única de validación en Live (Prompt 06)
+# Validación única de StudioMate 1.0 RC (Prompt 07)
 
-Una sola sesión organizada para comprobar en Ableton real lo que hoy solo está probado en el
-simulador o contra Live falso. **Nada de esta lista está verificado en Live todavía.** Anota cada
-resultado en la columna «Resultado» (✔ / ✘ + nota). Lo que falle no se da por bueno.
+Una sola lista para comprobar en Ableton real lo que hoy solo está probado en el simulador o
+contra Live falso. **Nada de los scripts 0.4 y 0.5 está verificado en Live todavía.** Marca cada
+fila con ✔ / ✘ + nota. Lo que falle no se da por bueno.
 
-Duración estimada: 90–120 min. Material: un set **desechable** (copia de `prueba-studiomate.als`),
-Live 12.4.17 Lite, StudioMate Desktop recién instalado y, para la parte G, Claude Desktop o
-Claude Code.
-
-## 0. Preparación (sin tocar nada aún)
-
-| # | Paso | Resultado |
+| Bloque | Quién | Tu tiempo |
 | --- | --- | --- |
-| 0.1 | Cerrar otras apps pesadas; anotar si hay otro trabajo en paralelo (afecta a la CPU) | |
-| 0.2 | Abrir el set desechable y guardarlo con otro nombre | |
-| 0.3 | Fase A del [protocolo de rendimiento](PERFORMANCE_PROTOCOL.md): Live solo, 60 s sonando | |
+| **A** Automático, sin Live | El agente (ya hecho; repetir antes de instalar) | 0 min |
+| **B** Live + set desechable, aprobaciones agrupadas | Tú apruebas; StudioMate hace y comprueba | ~15 min |
+| **C** Humano: escuchar, tocar, decidir | Tú | ~10–15 min |
 
-## 1. Instalación (requiere tu autorización en ese momento)
+Material: Live 12.4.17 Lite, una **copia desechable** de `prueba-studiomate.als`, el DMG de la
+sección «Después» de [CURRENT_STATUS](../roadmap/CURRENT_STATUS.md), el paquete
+`~/Downloads/synthmate-ableton-mi-primer-proyecto-2026-12-28.smx`, el NP-32 conectado.
+
+## A. Automático (sin Live)
+
+| # | Comprobación | Cómo | Resultado |
+| --- | --- | --- | --- |
+| A1 | Tipos, lint, formato, 251 + 14 pruebas (simulador, Live falso, seguridad, MCP, interfaz) | `corepack pnpm run verify` | ✔ 2026-12-29 |
+| A2 | El `.smx` real se inspecciona sin errores (capas, secciones, ritmo huérfano) | Prueba `synthmate-import` + inspección en la app | ✔ simulador |
+| A3 | Asistente local (Ollama) elige el flujo correcto | `node scripts/eval/assistant-eval.mjs --model …` | ✔ 4b 11/11, 9b 9/11 ([detalle](../research/AI_COMPATIBILITY.md)) |
+| A4 | El bundle incluye todos los archivos del script 0.5 | Prueba del instalador | ✔ |
+
+## B. Live con set desechable (aprobaciones agrupadas)
+
+### B0. Instalación (requiere tu autorización en ese momento) — 3 min
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| 1.0 | Expulsar en Finder los volúmenes «StudioMate…» montados de compilaciones anteriores (hay 7) y salir de StudioMate Desktop; Claude Desktop y Claude Code mantienen procesos `studiomate-host --mcp` abiertos: reinícialos después de instalar | Ningún volumen StudioMate montado | |
-| 1.1 | Instalar `apps/desktop/src-tauri/target/release/bundle/StudioMate_0.1.0_aarch64.dmg` (2026-12-28 19:14, 45 MB, sha256 `bd10dd59f5bc74b2…`, firma ad hoc) | La app abre; la cabecera muestra Live | |
-| 1.2 | Ajustes › Ableton Live › «Actualizar» el script a **0.4.0 con escritura** | Se crea una copia del 0.3.0 en `backups`; pide reiniciar Live | |
-| 1.3 | Reiniciar Live (tú) y emparejar con el código de la barra de estado | Cabecera «Ableton · emparejado» | |
-| 1.4 | Ajustes › Diagnóstico: versión del script | 0.4.0 | |
+| B0.1 | Salir de StudioMate Desktop e instalar `StudioMate_0.9.0_aarch64.dmg` (sha256 `44c5c30e…`); antes, expulsa en Finder los 8 volúmenes «StudioMate…» antiguos | La app abre; Ajustes › Diagnóstico muestra la versión | |
+| B0.2 | Ajustes › Ableton Live › «Actualizar» a **0.5.0 con escritura** | Copia de seguridad del script anterior; pide reiniciar Live | |
+| B0.3 | Reiniciar Live (tú), abrir el set desechable y emparejar | Cabecera «Ableton · emparejado»; Diagnóstico: script 0.5.0 | |
 
-Volver atrás en cualquier momento: Ajustes › Ableton Live › «Restaurar» la copia 0.3.0 y reiniciar Live.
+Volver atrás: Ajustes › Ableton Live › «Restaurar» y reiniciar Live.
 
-## 2. Emparejamiento persistente (script 0.3.1+)
+### B1. Importar desde SynthMate — 4 min
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| 2.1 | Con un plan pendiente, abrir **otro set** en el mismo Live | Barra de estado: «escritura conectada para este proyecto»; la app no pide código; el plan antiguo queda anulado y pide revisión | |
-| 2.2 | Aprobar el plan revisado en el set nuevo | Se aplica | |
-| 2.3 | Bloquear escritura en la app y abrir otro set | Pide código de nuevo | |
-| 2.4 | Reiniciar Live | Pide código («Live se ha reiniciado») | |
+| B1.1 | «Importar» › arrastrar el `.smx` | Inspección: 50 BPM 4/4, 24 compases, 6 secciones, capas *base* (Surge XT), *colchon* (SynthMate), *ritmo* (no declarada); nada cambia en Live | |
+| B1.2 | Modo **Híbrida**, opciones por defecto, «Preparar plan» | Un plan; carpeta nueva en `~/Music/StudioMate/Imports/` | |
+| B1.3 | Aprobar el plan (Live parado) | Pistas con nombre y color; clips en el Arrangement desde el compás 1; audio **sin warp**; un localizador por sección | |
+| B1.4 | Repetir B1.2 sobre el mismo tramo | Bloqueado: «tramo ocupado»; nada se sobrescribe | |
 
-## 3. M0: cargas largas sin falsos «no responde»
+### B2. Una sesión de una vez — 3 min
+
+| # | Petición en el chat (o plan) | Esperado | Resultado |
+| --- | --- | --- | --- |
+| B2.1 | «Prepárame una sesión de piano orgánico» (`prepare_template`) | Plan con las pistas que caben (Lite) y lo omitido; sonidos nativos encontrados o «no encontrado» | |
+| B2.2 | Aprobar | Pistas nuevas junto a las existentes; ninguna borrada ni renombrada | |
+| B2.3 | «En Piano escribe Lam, Fa, Do, Sol en 4 compases» | Clip con acordes | |
+
+### B3. Sonido y vuelta atrás — 2 min
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| 3.1 | Plan E2 (piano + acordes) con Live parado | Cabecera «Live está cargando un instrumento…»; ningún aviso de desconexión; el plan termina | |
-| 3.2 | Añadir un efecto (Reverb) | «Live está añadiendo un dispositivo…» y vuelve a emparejado | |
-| 3.3 | Cortar la conexión a mitad de un plan (cerrar Live) y volver | El paso dudoso aparece como «Live no lo confirmó, pero está en el set» o «no sabemos»; nunca se repite solo | |
+| B3.1 | «Haz el sonido de Piano más brillante, sutil» → aprobar | Tarjeta con el parámetro antes → después | |
+| B3.2 | Botón **A · antes** | Live vuelve al valor anterior; el resto de parámetros igual | |
+| B3.3 | Mover a mano ese parámetro en Live y pulsar **B · después** | No toca tu cambio y lo avisa | |
 
-## 4. Escrituras anteriores a 0.4 sin verificar en Live (16)
-
-Hacer cada una con aprobación desde el chat o un plan. Comprobar en Live y con ⌘Z (deshacer es tuyo).
-
-| Operación | Prueba | Resultado |
-| --- | --- | --- |
-| `start_playback` / `stop_playback` | Reproducir y parar | |
-| `set_song_loop` | Loop del Arrangement compás 1, 4 compases | |
-| `create_audio_track` | Pista de audio nueva con nombre | |
-| `rename_track`, `set_track_color` | Renombrar y colorear | |
-| `select_track` | Seleccionar otra pista | |
-| `create_scene`, `duplicate_scene` | Escena nueva; duplicar escena con clips | |
-| `duplicate_clip` | Copiar un clip a un hueco vacío | |
-| `transform_clip_copy` | Copia transpuesta; el original intacto | |
-| `set_clip_loop` | Loop del clip a 2 compases | |
-| `set_device_parameter` | Filtro de Drift | |
-| `insert_effect` | Reverb nativa | |
-| `set_track_volume`, `set_track_pan`, `set_send_level` | −6 dB, 25L, envío A −12 dB | |
-| `set_track_mute`, `set_track_solo` | Mute y solo | |
-
-## 5. Script 0.4: directo (13 operaciones nuevas + «Parar todo»)
+### B4. Directo (0.4) — 3 min
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| 5.1 | «¿Qué cuantización y marcadores tiene el set?» | Lee compás, cuantización, metrónomo y marcadores en compases | |
-| 5.2 | Medidor: «¿cuánta CPU usa Live?» (`get_performance_meters`) | Valor parecido al de la barra de Live; anotar si no coincide | |
-| 5.3 | Compás 6/8 (parado) | Live muestra 6/8; ⌘Z lo deshace | |
-| 5.4 | Cuantización de lanzamiento 1/4 y de grabación 1/16 | Live las muestra | |
-| 5.5 | Metrónomo on/off | Cambia | |
-| 5.6 | Marcador «Estribillo» en el compás 9 | Aparece; la posición de reproducción vuelve a donde estaba | |
-| 5.7 | Marcador en un compás que **ya tiene** uno | Rechazado («ya hay un marcador»); el existente sigue | |
-| 5.8 | Renombrar escena 2 | Cambia | |
-| 5.9 | Monitorización de una pista de audio a «In» | Cambia | |
-| 5.10 | Tocar algo en una pista MIDI armada sin grabar y pedir Capture MIDI | Clip nuevo en Session con lo tocado | |
-| 5.11 | Capture MIDI con un clip sonando en la pista armada | Rechazado, sin tocar el clip | |
-| 5.12 | Parar los clips de una pista | Para esa pista | |
-| 5.13 | Con todo sonando (y otra vez grabando), botón **«Parar todo»** de la cabecera | Para al instante clips y transporte | |
+| B4.1 | «Prepara el set para tocar en directo: escenas Intro, Verso, Estribillo» | Nombres de escena y cuantización | |
+| B4.2 | Con todo sonando, **«Parar todo»** | Para clips y transporte al instante | |
+| B4.3 | Tocar en una pista MIDI armada sin grabar y pedir Capture MIDI | Clip nuevo con lo tocado | |
 
-## 6. Flujos musicales en Live (simulados hasta ahora)
+## C. Humano — 10–15 min
 
-| Caso | Petición en el chat | Esperado | Resultado |
+| # | Paso | Qué decides | Resultado |
 | --- | --- | --- | --- |
-| E3 | «Crea una pista Keys con una progresión original en Re menor con séptimas y buena conducción de voces» | Tarjeta con acordes y piano roll; suena coherente | |
-| E4 | «Haz 3 variaciones rítmicas del clip de la escena 1 de Keys en escenas nuevas» | 3 escenas nuevas; original intacto | |
-| E5 | «Humaniza el clip de la escena 1 de Keys» | Copia humanizada; original intacto | |
-| E6 | «Beat electrónico de 8 compases en una pista Drums con variación cada 8» | Kit nativo, patrón en la tarjeta | |
-| E7 | «Duplica la escena 1 con menos densidad» | Escena nueva más ligera | |
-| E8 | «Prepara una sesión de looping con una pista de audio Loop Voz y una MIDI Loop Keys con piano» | Pistas, monitorización auto, solo la primera armada, cuantización 1 compás, metrónomo | |
-| E8b | «Prepara el set para tocar en directo: escenas Intro, Verso, Estribillo y marcadores» | Nombres y marcadores | |
-| E9 | «Analiza las notas del clip de la escena 1 de Keys» | Tonalidad y acordes estimados, sin cambios | |
-| E10 | «Pista Bajo con un bajo de la librería de Live y ármala» | Solo contenido nativo | |
-| M2.5 | «Haz el sonido del Lead más brillante, sutil» | Tarjeta con Filter Freq antes → después; cambio pequeño | |
-
-## 7. Clientes externos (E11)
-
-| # | Paso | Esperado | Resultado |
-| --- | --- | --- | --- |
-| 7.1 | Ajustes › Integraciones MCP: estado de Claude Desktop / Codex | «Configurado y al día» o «ruta antigua» (la app solo lo lee) | |
-| 7.2 | Copiar la configuración y ponerla **tú** en el cliente | — | |
-| 7.3 | «Probar ahora» | Lectura correcta (Ableton Live) y plan «Prueba de conexión» → rechazarlo | |
-| 7.4 | Desde Claude Desktop: «Prepara una progresión en La menor en 1-MIDI con StudioMate» | Tarjeta en Desktop con origen «Claude Desktop»; el cliente no puede aprobar | |
-| 7.5 | Aprobar en Desktop | El cliente ve «applied» con `get_request_status` | |
-
-## 8. Rendimiento y modo directo (E12)
-
-Seguir las fases B–G del [protocolo](PERFORMANCE_PROTOCOL.md) con `scripts/perf/measure.mjs`.
-
-| # | Paso | Esperado | Resultado |
-| --- | --- | --- | --- |
-| 8.1 | Fase E: Ollama generando mientras Live suena, **modo directo apagado** | Anotar cortes audibles y CPU de Live | |
-| 8.2 | Activar «Modo directo» y repetir la petición sonando | El chat no responde solo: ofrece «Responder igualmente» | |
-| 8.3 | «Responder igualmente» con 4 hilos | Anotar cortes y CPU (comparar con 8.1) | |
-| 8.4 | Ajustes › Modo directo › «Descargar el modelo ahora» | `ollama ps` vacío | |
-
-## 9. Interfaz
-
-| # | Paso | Resultado |
-| --- | --- | --- |
-| 9.1 | Modo compañero (360–480 px) junto a Live con una tarjeta musical | |
-| 9.2 | Ajustes › Integraciones y Modo directo legibles | |
-| 9.3 | Plurales: «1 pista nueva», «4 pistas nuevas» | |
+| C1 | Surge XT: arrastrar *Surge XT* a la pista *base* y «Open Patch…» con `01 … (Surge XT).fxp` de la carpeta de importación | ¿Suena parecido al stem? (los efectos de SynthMate no viajan) | |
+| C2 | Escuchar los stems importados contra la mezcla de referencia | ¿Alineados, sin desfase? | |
+| C3 | Escuchar la plantilla con el NP-32 | ¿Una nota suena una sola vez? ¿Latencia cómoda? | |
+| C4 | Asistente local con Live sonando, **modo directo encendido** y «Responder igualmente» con `qwen3.5:4b` | ¿Cortes audibles? CPU de Live | |
+| C5 | Modo compañero (360–480 px) junto a Live | ¿Legible, sin elementos de desarrollo? | |
+| C6 | (Opcional) [SynthMate y Live juntos](../integrations/SYNTHMATE_LIVE_SYNC.md): Link + IAC | ¿Tempo compartido, sin notas duplicadas? | |
+| C7 | «Archivo › Reunir todo y guardar» en Live (tú) | El set abre de nuevo con todo | |
 
 ## Después
 
-- Si algo falla: Ajustes › Ableton Live › «Restaurar» y reiniciar Live.
+- Si algo falla: Ajustes › Ableton Live › «Restaurar» y reiniciar Live. La carpeta de importación
+  se puede borrar a mano; StudioMate nunca la reutiliza.
 - Pasar los ✔ a la matriz (`scripts/professional/capabilities.mjs`, estado `verified-live`) y
   regenerar con `node scripts/professional/build-matrix.mjs`.
+- Pendientes de la validación anterior (Prompt 06: emparejamiento al cambiar de set, M0 con cargas
+  largas, escrituras previas a 0.4, clientes MCP externos) quedan cubiertos en B2–B4; el resto
+  está en [WRITE_VALIDATION](WRITE_VALIDATION.md) y el [protocolo de rendimiento](PERFORMANCE_PROTOCOL.md).

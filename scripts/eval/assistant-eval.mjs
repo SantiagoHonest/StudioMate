@@ -69,7 +69,36 @@ const CASES = [
     text: 'Crea una pista nueva Bajo con un sonido de bajo de la librería de Live y ármala',
     tool: 'prepare_instrument_track',
   },
+  {
+    id: 'E11',
+    text: 'Prepárame una sesión de piano orgánico para tocar con mi NP-32',
+    tool: 'prepare_template',
+  },
+  {
+    id: 'E12',
+    setup: 'instrument',
+    text: 'Haz que el sonido de la pista Lead sea más brillante, con un cambio sutil',
+    tool: 'shape_sound',
+  },
 ];
+
+const OLLAMA = 'http://127.0.0.1:11434';
+
+/** Memory the loaded model takes now (Ollama's local API), in GB; null when not loaded. */
+async function loadedMemory(model) {
+  const response = await fetch(`${OLLAMA}/api/ps`);
+  const { models } = await response.json();
+  const loaded = models.find((entry) => entry.name === model || entry.model === model);
+  return loaded ? Math.round((loaded.size / 1e9) * 10) / 10 : null;
+}
+
+/** Frees the model's memory at the end, so Live keeps it. */
+async function unload(model) {
+  await fetch(`${OLLAMA}/api/generate`, {
+    method: 'POST',
+    body: JSON.stringify({ model, keep_alive: 0 }),
+  });
+}
 
 async function runCase(testCase) {
   const directory = mkdtempSync(join(tmpdir(), 'sm-eval-'));
@@ -82,6 +111,14 @@ async function runCase(testCase) {
       const outcome = await session.proposeWorkflow(
         'prepare_clip',
         { track: '1-MIDI', chords: ['Am', 'F', 'C', 'G'], bars: 4 },
+        'manual',
+      );
+      await session.approvePlan(outcome.plan.id, outcome.plan.fingerprint);
+    }
+    if (testCase.setup === 'instrument') {
+      const outcome = await session.proposeWorkflow(
+        'prepare_instrument_track',
+        { newTrack: 'Lead', instrument: 'Drift', arm: false },
         'manual',
       );
       await session.approvePlan(outcome.plan.id, outcome.plan.fingerprint);
@@ -129,8 +166,17 @@ for (let round = 0; round < Number(values.repeat); round++) {
     );
   }
 }
+const memoryGb = await loadedMemory(values.model).catch(() => null);
+await unload(values.model).catch((error) =>
+  console.error('Could not unload the model:', String(error)),
+);
 const passed = results.filter((result) => result.ok).length;
-console.log(`\n${values.model}: ${passed}/${results.length} (simulator only, nothing approved)`);
+const timed = results.map((result) => result.seconds).sort((a, b) => a - b);
+const medianSeconds = timed[Math.floor(timed.length / 2)] ?? null;
+const errors = results.filter((result) => result.error).length;
+console.log(
+  `\n${values.model}: ${passed}/${results.length} · median ${medianSeconds} s · ${memoryGb ?? '?'} GB loaded · ${errors} errors (simulator only, nothing approved)`,
+);
 mkdirSync(values.out, { recursive: true });
 const file = join(
   values.out,
@@ -138,6 +184,6 @@ const file = join(
 );
 writeFileSync(
   file,
-  `${JSON.stringify({ model: values.model, passed, total: results.length, results }, null, 2)}\n`,
+  `${JSON.stringify({ model: values.model, passed, total: results.length, medianSeconds, memoryGb, errors, results }, null, 2)}\n`,
 );
 console.log(`Saved ${file}`);

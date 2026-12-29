@@ -2,6 +2,8 @@ import {
   isWorkflowName,
   OPERATIONS,
   SCRIPT_04_OPERATIONS,
+  SCRIPT_05_OPERATIONS,
+  APP_ONLY_OPERATIONS,
   planInputSchema,
   StudioMateError,
   WORKFLOWS,
@@ -53,6 +55,7 @@ const READS_BY_LEVEL: Record<ShareLevel, OperationName[]> = {
     'search_library',
     // Locator names are names in the set.
     'get_session_settings',
+    'get_arrangement_clips',
   ],
   full: ['get_clip_notes'],
 };
@@ -547,7 +550,11 @@ export class Assistant {
     const levels = SHARE_LEVELS.slice(0, SHARE_LEVELS.indexOf(share) + 1);
     // Operations the connected Remote Script does not know are never offered.
     const script04 = await this.session.supports('set_metronome');
-    const available = (name: OperationName) => script04 || !SCRIPT_04_OPERATIONS.includes(name);
+    const script05 = await this.session.supports('import_midi_clip');
+    const available = (name: OperationName) =>
+      !APP_ONLY_OPERATIONS.includes(name) &&
+      (script04 || !SCRIPT_04_OPERATIONS.includes(name)) &&
+      (script05 || SCRIPT_05_OPERATIONS[name] === undefined);
     const reads = levels.flatMap((level) => READS_BY_LEVEL[level]).filter(available);
     const writes = WRITE_OPERATIONS.filter(
       (operation) => available(operation) && decide(policy, { operation, target }).rule !== 'block',

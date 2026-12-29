@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +24,8 @@ const statusBar = () => join(home, 'status-bar.txt');
 
 async function startFakeLive(...flags: string[]) {
   const child = spawn('python3', [fromRoot('tests/live-bridge/fake_live.py'), ...flags], {
-    env: { ...process.env, STUDIOMATE_HOME: home, FAKE_STATUS_BAR: statusBar() },
+    // HOME too: imports are only read from ~/Music/StudioMate/Imports, here a temporary one.
+    env: { ...process.env, HOME: home, STUDIOMATE_HOME: home, FAKE_STATUS_BAR: statusBar() },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stderr.on('data', (chunk: Buffer) => (liveLog += chunk.toString()));
@@ -181,7 +182,8 @@ describe('transport defences', () => {
 
   it('drops malformed and oversized input and keeps serving', async () => {
     expect(await rawExchange('not json\n')).toContain('INVALID');
-    expect(await rawExchange('x'.repeat(20_000))).toBe('');
+    // Over the 1 MiB a request may have (an import carries a whole part).
+    expect(await rawExchange('x'.repeat(1_100_000))).toBe('');
     expect(await executor.execute('get_transport_state', {})).toMatchObject({ ok: true });
   });
 });
@@ -576,6 +578,101 @@ describe('pairing and signed changes (fake Live)', () => {
     while (!(await adapter.getTransport(signal())).isPlaying) await sleep(20);
     await data('stop_all_clips');
     expect((await adapter.getTransport(signal())).isPlaying).toBe(false);
+  });
+
+  it('script 0.5: imports into the Arrangement, only from an import folder, never over a clip', async () => {
+    const desktop = new Executor({
+      adapter,
+      policy: () => presetPolicy('assisted'),
+      proposals: new MemoryProposalStore(),
+      allowLiveWrites: true,
+    });
+    let n = 0;
+    const run = (operation: string, args: Record<string, unknown>) =>
+      desktop.execute(operation, { requestId: `import05-step-${++n}`, ...args }, undefined, {
+        preApproved: true,
+      });
+    const ok = async (operation: string, args: Record<string, unknown>) => {
+      const result = await run(operation, args);
+      if (!result.ok) throw new Error(`${operation}: ${JSON.stringify(result.error)}`);
+      return (result as { data: Record<string, unknown> }).data;
+    };
+    const capabilities = await adapter.getCapabilities(signal());
+    expect(capabilities.changes).toEqual(
+      expect.arrayContaining(['import_midi_clip', 'import_audio_clip']) as unknown,
+    );
+    await ok('stop_playback', {}); // imports wait for a stopped transport, like other structure
+
+    await ok('create_midi_track', { name: 'Importada MIDI' });
+    const tracks = await adapter.listTracks(0, 50, signal());
+    const midiId = tracks.tracks.find((track) => track.name === 'Importada MIDI')?.id ?? '';
+    // A whole part at once: far more than the old 4 KB request limit allowed.
+    const notes = Array.from({ length: 1500 }, (_, i) => ({
+      pitch: 48 + (i % 24),
+      start: i * 0.25,
+      duration: 0.25,
+      velocity: 90,
+    }));
+    const imported = await ok('import_midi_clip', {
+      trackId: midiId,
+      startBar: 1,
+      lengthBars: 100,
+      notes,
+      name: 'Parte',
+    });
+    expect(imported).toMatchObject({ startBar: 1, noteCount: 1500 });
+    const again = await run('import_midi_clip', {
+      trackId: midiId,
+      startBar: 50,
+      lengthBars: 4,
+      notes: [],
+      name: 'Encima',
+    });
+    expect(again.ok).toBe(false); // bars 50-53 are inside the first clip: refused, nothing covered
+
+    await ok('create_audio_track', { name: 'Importada audio' });
+    const audioId =
+      (await adapter.listTracks(0, 50, signal())).tracks.find(
+        (track) => track.name === 'Importada audio',
+      )?.id ?? '';
+    const folder = join(home, 'Music', 'StudioMate', 'Imports', 'prueba-1');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, '01 Base.wav'), 'RIFF fake');
+    const audio = await ok('import_audio_clip', {
+      trackId: audioId,
+      importId: 'prueba-1',
+      file: '01 Base.wav',
+      startBar: 1,
+      lengthBeats: 16,
+      name: 'Base',
+    });
+    expect(audio).toMatchObject({ warping: false }); // Live warps long files; the script turns it off
+    // Outside the import folder, or a file that is not there: refused by the script.
+    await writeFile(join(home, 'secreto.wav'), 'RIFF');
+    const outside = await run('import_audio_clip', {
+      trackId: audioId,
+      importId: 'prueba-1',
+      file: '..secreto.wav',
+      startBar: 20,
+      lengthBeats: 4,
+    });
+    expect(outside.ok).toBe(false);
+    const missing = await run('import_audio_clip', {
+      trackId: audioId,
+      importId: 'prueba-1',
+      file: 'no.wav',
+      startBar: 20,
+      lengthBeats: 4,
+    });
+    expect(missing.ok).toBe(false);
+    const wrongType = await run('import_audio_clip', {
+      trackId: midiId,
+      importId: 'prueba-1',
+      file: '01 Base.wav',
+      startBar: 200,
+      lengthBeats: 4,
+    });
+    expect(wrongType.ok).toBe(false);
   });
 
   it('refuses pairing on a read-only installation', async () => {

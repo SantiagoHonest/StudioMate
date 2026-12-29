@@ -16,6 +16,9 @@ import { usePerformanceStore } from './stores/performance';
 import { useUiStore, type SettingsSection } from './stores/ui';
 import OnboardingView from './views/OnboardingView.vue';
 import SettingsDialog from './views/SettingsDialog.vue';
+import ImportDialog from './components/ImportDialog.vue';
+import { useSoundStore } from './stores/sound';
+import { useSynthmateStore } from './stores/synthmate';
 
 const POLL_MS = 3_000;
 const PERFORMANCE_POLL_MS = 10_000;
@@ -25,6 +28,8 @@ const permissions = usePermissionsStore();
 const activity = useActivityStore();
 const chat = useChatStore();
 const ui = useUiStore();
+const importer = useSynthmateStore();
+const sound = useSoundStore();
 const performance = usePerformanceStore();
 
 let poll: ReturnType<typeof setInterval> | undefined;
@@ -56,7 +61,10 @@ async function onAction(action: string): Promise<void> {
 
 /** Events from the trusted process: cards update in place, external requests are shown. */
 function onHostEvent(event: { event: string; data: unknown }): void {
-  if (event.event === 'proposals' || event.event === 'plans') void activity.refresh();
+  if (event.event === 'proposals' || event.event === 'plans') {
+    void activity.refresh();
+    void sound.refresh();
+  }
   if (event.event === 'performance') {
     void performance.load().then(restartPolling);
   }
@@ -147,6 +155,7 @@ watch(
     </template>
 
     <SettingsDialog v-if="ui.settingsOpen" />
+    <ImportDialog v-if="importer.open" />
     <PairingDialog v-if="ui.openPairing" @close="ui.openPairing = false" />
     <div v-if="ui.toast" class="toast" role="status">{{ ui.toast }}</div>
   </div>

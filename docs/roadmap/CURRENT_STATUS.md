@@ -1,7 +1,35 @@
-# Estado actual (2026-12-28, fase 06)
+# Estado actual (2026-12-29, fase 07 · 1.0 RC1)
 
 Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABILITY_MATRIX.md). Auditoría
 profesional, techo técnico de Ableton y hoja de ruta: [docs/professional](../professional/EXECUTIVE_SUMMARY.md).
+
+## Fase 07: 1.0 RC1 (autónoma, sin pruebas en Live)
+
+App **0.9.0** («1.0 RC1»), Remote Script **0.5.0** (incluido, **sin instalar**: requiere tu
+autorización). Todo lo de esta fase está probado solo en el simulador o contra Live falso. La
+validación única (A automática, B con aprobaciones agrupadas, C humana; ~25 min) está en
+[VALIDATION_SESSION.md](../testing/VALIDATION_SESSION.md).
+
+| Bloque | Hecho | Dónde está probado |
+| --- | --- | --- |
+| Auditoría SynthMate | Lectura del repositorio y de 3 `.smx` reales; hallazgos y cambios propuestos | [SYNTHMATE_AUDIT](../integrations/SYNTHMATE_AUDIT.md), [REQUIRED_CHANGES](../integrations/SYNTHMATE_REQUIRED_CHANGES.md) |
+| Importar desde SynthMate | Paquete `synthmate` (lector seguro de `.smx`), inspección, modos sonido/edición/híbrido por capa, fidelidad declarada, estrategias Lite, carpeta de importación sin sobrescribir, plan único aprobado en la app | Simulador, Live falso (script 0.5), `.smx` real (solo inspección) |
+| Script 0.5 | `import_midi_clip`, `import_audio_clip` (Arrangement, audio sin warp, tramo libre), lectura `arrangement_clips`; peticiones de hasta 1 MiB (antes 4 KB: más de ~60 notas fallaban en Live real) | Live falso |
+| Sonido A/B | Memoria de parámetros por plan; «A · antes» / «B · después» solo mueven lo que cambió StudioMate y respetan tus cambios posteriores | Simulador |
+| Plantillas y perfiles | `prepare_template`: Free Sketch, Organic Piano, Electronic Live, SynthMate Studio; 8 perfiles; sonidos nativos encontrados en tu Live; cabe en las pistas libres | Simulador |
+| SynthMate + Live | Guía de Link, IAC, IXO22, NP-32, Launchkey (sin cambios automáticos) | Documento |
+| IA local | `qwen3.5:4b` 11/11 (mediana 11 s, 4,4 GB) frente a `qwen3.5:9b` 9/11 (72 s, 8 GB), mismos 11 casos; recomendado 4b junto a Live | Ollama real + simulador ([AI_COMPATIBILITY](../research/AI_COMPATIBILITY.md)) |
+| Distribución | Versión visible en Diagnóstico, nombre del DMG desde la configuración, guía para otra persona productora y límites de la firma ad hoc | [DESKTOP_INSTALL](../distribution/DESKTOP_INSTALL.md) |
+
+DMG de prueba: `apps/desktop/src-tauri/target/release/bundle/StudioMate_0.9.0_aarch64.dmg`
+(2026-12-29 08:50, 40,6 MB, sha256 `44c5c30e7d10f6f4…`, firma ad hoc, incluye el script 0.5.0).
+`verify`: 251 + 14 pruebas en verde. Una prueba del puente con Live falso
+(«fails clearly without Live…») falló una vez por tiempos bajo carga y pasó en las tres
+ejecuciones siguientes: es inestable, no es un error de esta fase.
+
+Aplazado (congelación de alcance, §2): plugin analizador propio, masterización avanzada, captura
+completa de MusicLens, nube, distribución pública, monetización, otros DAW. Los prototipos
+(M3 análisis de audio) se conservan tal cual.
 
 ## Fase 06 (autónoma, sin pruebas en Live)
 

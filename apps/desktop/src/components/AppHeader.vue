@@ -5,6 +5,7 @@ import { useActivityStore } from '../stores/activity';
 import { usePerformanceStore } from '../stores/performance';
 import { usePermissionsStore } from '../stores/permissions';
 import { useStudioStore } from '../stores/studio';
+import { useSynthmateStore } from '../stores/synthmate';
 import { useUiStore } from '../stores/ui';
 import AppIcon from './AppIcon.vue';
 import AutonomyMenu from './AutonomyMenu.vue';
@@ -15,6 +16,7 @@ const permissions = usePermissionsStore();
 const activity = useActivityStore();
 const ui = useUiStore();
 const performance = usePerformanceStore();
+const importer = useSynthmateStore();
 
 /** One of the five states of Live, from the trusted process: never guessed here. */
 const LINK_LABELS: Record<string, { key: string; tone: string }> = {
@@ -94,6 +96,16 @@ async function toggleLock(): Promise<void> {
     </div>
 
     <div class="spacer" />
+
+    <button
+      v-if="studio.status.target"
+      type="button"
+      class="quiet import"
+      :title="t('import.title')"
+      @click="importer.openDialog()"
+    >
+      {{ t('header.import') }}
+    </button>
 
     <button
       v-if="canStopEverything"

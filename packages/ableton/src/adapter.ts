@@ -3,6 +3,7 @@ import {
   EDITION_LIMITS,
   EDITIONS,
   SCRIPT_04_CHANGES,
+  SCRIPT_05_CHANGES,
   StudioMateError,
   UNKNOWN_LIMITS,
   type AbletonAdapter,
@@ -22,6 +23,7 @@ import {
   type SessionSettings,
   type TrackDetails,
   type TrackRouting,
+  type ArrangementClip,
   type TrackPage,
   type TrackSummary,
   type TransportState,
@@ -38,6 +40,7 @@ import {
   metersSchema,
   performanceSchema,
   routingSchema,
+  arrangementClipsSchema,
   sessionSettingsSchema,
   lockSchema,
   notePageSchema,
@@ -53,6 +56,8 @@ import {
 
 /** A signed change is only accepted by Live for this long. */
 const CHANGE_LIFETIME_SECONDS = 30;
+const NEEDS_05 =
+  'This needs StudioMate Remote Script 0.5 in Live; the installed one is older. Update it from StudioMate Desktop.';
 /** Oldest Remote Script that understands every change this adapter sends. */
 export const MIN_WRITE_SCRIPT = '0.3.0';
 /** First script that keeps the pairing when another set opens in the same Live process. */
@@ -236,6 +241,26 @@ export class AbletonLiveAdapter implements AbletonAdapter {
     return this.bridge.request('routing', { trackId }, routingSchema, signal);
   }
 
+  async getArrangementClips(trackId: string, signal: AbortSignal): Promise<ArrangementClip[]> {
+    if (!((await this.hello(signal)).reads ?? []).includes('arrangement_clips')) {
+      throw new StudioMateError('UNSUPPORTED', NEEDS_05);
+    }
+    const { clips } = await this.bridge.request(
+      'arrangement_clips',
+      { trackId },
+      arrangementClipsSchema,
+      signal,
+    );
+    return clips;
+  }
+
+  /** Imports need 0.5: an older script would answer them as unknown. */
+  private async require05(kind: string, signal: AbortSignal): Promise<void> {
+    if (!((await this.hello(signal)).changes ?? []).includes(kind)) {
+      throw new StudioMateError('UNSUPPORTED', NEEDS_05);
+    }
+  }
+
   /** 0.4 reads and changes fail clearly with an older script instead of as "unknown method". */
   private async require04(signal: AbortSignal): Promise<void> {
     if ((await this.hello(signal)).changes === undefined) {
@@ -355,6 +380,7 @@ export class AbletonLiveAdapter implements AbletonAdapter {
   ): Promise<ChangeResult> {
     const { kind, ...args } = change;
     if ((SCRIPT_04_CHANGES as readonly string[]).includes(kind)) await this.require04(signal);
+    if ((SCRIPT_05_CHANGES as readonly string[]).includes(kind)) await this.require05(kind, signal);
     const expected = await this.expectedState(change, signal);
     return this.signed(kind, { ...args, ...expected }, requestId, changeSchema, signal, {
       blocking: blockingLabel(change),

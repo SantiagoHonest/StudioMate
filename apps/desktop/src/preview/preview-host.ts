@@ -11,6 +11,7 @@ import type {
   Rule,
   Status,
   Studio,
+  ImportPreview,
 } from '../types';
 
 /**
@@ -32,6 +33,7 @@ export const PREVIEW_STATES = [
   'permissions',
   'integrations',
   'compact',
+  'import',
 ] as const;
 export type PreviewState = (typeof PREVIEW_STATES)[number];
 
@@ -449,6 +451,17 @@ export function createPreviewHost(state: PreviewState): HostTransport {
 
   const performance = { enabled: false, localThreads: 4 as number | null, unloadAfterReply: false };
   const handlers: Record<string, (params: Record<string, unknown>) => unknown> = {
+    smxCandidates: () => [
+      {
+        path: '/preview/Downloads/ejemplo.smx',
+        name: 'ejemplo.smx',
+        bytes: 145_000_000,
+        modified: Date.now() - 3_600_000,
+      },
+    ],
+    smxPreview: () => IMPORT_PREVIEW,
+    smxImport: () => ({ planId: 'preview-import', folder: 'ejemplo-20261229-1200' }),
+    soundEntries: () => [],
     status,
     connect: () => status(),
     disconnect: () => null,
@@ -670,4 +683,130 @@ export const PREVIEW_SCRIPTS: Partial<Record<PreviewState, string[]>> = {
   ],
   compact: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
   'music-plan': ['Crea una pista Keys con una progresión en Re menor con séptimas.'],
+};
+
+const audio = (path: string) => ({
+  path,
+  seconds: 118.2,
+  sampleRate: 48_000,
+  channels: 2,
+  bits: 24,
+});
+
+/** An invented SynthMate package: three layers, one of them not declared. */
+const IMPORT_PREVIEW: ImportPreview = {
+  inspection: {
+    fileName: 'ejemplo.smx',
+    bytes: 145_000_000,
+    version: 2,
+    app: 'SynthMate',
+    createdAt: '2026-12-28T10:00:00Z',
+    project: { id: 'ejemplo', name: 'Ejemplo' },
+    tempo: 50,
+    beatsPerBar: 4,
+    denominator: 4,
+    lengthBars: 24,
+    sections: ['Intro', 'A', 'B', 'A2', 'Puente', 'Final'].map((name, index) => ({
+      name,
+      startBar: 1 + index * 4,
+      bars: 4,
+    })),
+    layers: [
+      {
+        id: 'base',
+        label: 'Base',
+        engine: 'surge-xt',
+        declared: true,
+        midi: { path: 'midi/tracks/base.mid', notes: 96, endBeats: 96 },
+        stem: audio('audio/stems/base.wav'),
+        frozen: null,
+        surge: { state: 'sounds/surge/base.fxp', patch: 'Pads/Still' },
+        sfz: null,
+        sound: { identity: 'surge:pads-still', label: 'Still', stemSound: 'own' },
+        liveModes: [],
+        muted: false,
+      },
+      {
+        id: 'colchon',
+        label: 'Colchón',
+        engine: 'synthmate',
+        declared: true,
+        midi: { path: 'midi/tracks/colchon.mid', notes: 48, endBeats: 96 },
+        stem: audio('audio/stems/colchon.wav'),
+        frozen: null,
+        surge: null,
+        sfz: 'instruments/cello/cello.sfz',
+        sound: { identity: 'synthmate:shimmer', label: 'Shimmer', stemSound: 'own' },
+        liveModes: ['arpeggiator'],
+        muted: false,
+      },
+      {
+        id: 'ritmo',
+        label: 'Ritmo',
+        engine: 'drums',
+        declared: false,
+        midi: null,
+        stem: audio('audio/stems/ritmo.wav'),
+        frozen: null,
+        surge: null,
+        sfz: null,
+        sound: { identity: null, label: null, stemSound: null },
+        liveModes: [],
+        muted: false,
+      },
+    ],
+    mixReference: audio('audio/mix.wav'),
+    dependencies: [{ name: 'Surge XT', version: '1.3', required: false, why: 'Capa Base en MIDI' }],
+    caveats: ['El arpegiador de Colchón se genera en directo en SynthMate.'],
+    files: [],
+    fileCount: 14,
+    warnings: [],
+  },
+  plan: {
+    kind: 'synthmate-import',
+    project: 'Ejemplo',
+    mode: 'hybrid',
+    layers: [
+      {
+        id: 'base',
+        label: 'Base',
+        engine: 'surge-xt',
+        representation: 'midi',
+        options: ['audio', 'midi', 'both', 'skip'],
+        fidelity: 'exact-after-step',
+        notes: ['Abre el .fxp en Surge XT tras importar.'],
+        tracks: 1,
+        instrument: null,
+      },
+      {
+        id: 'colchon',
+        label: 'Colchón',
+        engine: 'synthmate',
+        representation: 'audio',
+        options: ['audio', 'midi', 'both', 'skip'],
+        fidelity: 'exact',
+        notes: ['El MIDI no incluye el arpegiador.'],
+        tracks: 1,
+        instrument: null,
+      },
+      {
+        id: 'ritmo',
+        label: 'Ritmo',
+        engine: 'drums',
+        representation: 'audio',
+        options: ['audio', 'skip'],
+        fidelity: 'exact',
+        notes: ['Sin MIDI en el paquete.'],
+        tracks: 1,
+        instrument: null,
+      },
+    ],
+    tracksNeeded: 3,
+    tracksAvailable: 4,
+    overLimit: false,
+    strategies: [],
+    manualSteps: ['Arrastra Surge XT a la pista «01 Base» y abre «01 Base (Surge XT).fxp».'],
+    notes: ['El audio se importa sin warp para mantener la alineación.'],
+    steps: 18,
+  },
 };

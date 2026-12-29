@@ -7,22 +7,43 @@ Guía para la otra persona productora que usará StudioMate en su Mac.
 | | Qué es | Estado |
 | --- | --- | --- |
 | App de desarrollo | `corepack pnpm run desktop:dev` desde el repositorio. Necesita Node, pnpm y Rust | Compila; no se ha abierto la ventana en modo desarrollo |
-| Artefacto probado | `StudioMate.app` y `StudioMate_0.1.0_aarch64.dmg`, creados con `node scripts/build-desktop.mjs` | Creados en el Mac del propietario: la app arranca su proceso y se cierra limpia; no contienen rutas personales |
+| Artefacto probado | `StudioMate.app` y `StudioMate_0.9.0_aarch64.dmg`, creados con `node scripts/build-desktop.mjs` | Creados en el Mac del propietario: la app arranca su proceso y se cierra limpia; no contienen rutas personales |
 | Instalador distribuible | App firmada con Developer ID y notarizada por Apple | **No existe**: requiere la cuenta de desarrollador de Apple (99 USD/año), sin decidir |
+
+## Versiones
+
+| Pieza | Versión 1.0 RC1 | Dónde verla |
+| --- | --- | --- |
+| App | 0.9.0 | Ajustes › Diagnóstico avanzado › «Versión de la app» |
+| Remote Script | 0.5.0 (incluido en la app) | Ajustes › Ableton Live |
+
+## Firma ad hoc: qué implica
+
+- La app está firmada **ad hoc** (sin Developer ID): macOS no conoce al autor y la bloquea la
+  primera vez. Se abre con «Abrir igualmente» (abajo); no hay que desactivar Gatekeeper.
+- Cada compilación nueva es, para macOS, una app distinta: el permiso se pide de nuevo y el
+  llavero puede volver a preguntar por las claves de IA.
+- Compartida por AirDrop, mensajería o descarga, el archivo lleva la marca de cuarentena: el mismo
+  procedimiento la resuelve. Si macOS dice que «está dañada», es la cuarentena sobre una firma ad
+  hoc: vuelve a copiarla desde el DMG en lugar de descomprimir otras copias.
+- Comparte el DMG solo en privado; StudioMate no se publica ni se distribuye automáticamente.
 
 ## Requisitos
 
 - Mac con Apple Silicon y macOS 13 o posterior. La compilación actual es solo arm64.
 - Ableton Live 12 (probado con 12.4.17 Lite).
 - Opcional: [Ollama](https://ollama.com) con un modelo ya descargado, para el chat. StudioMate no
-  descarga modelos.
+  descarga modelos. Recomendado: `qwen3.5:4b` (4 GB, ligero) o `qwen3.5:9b` (más preciso, 7,6 GB);
+  se instalan con `ollama pull …` y no tienen coste.
+- Opcional: [SynthMate](../integrations/SYNTHMATE_IMPORT.md) para importar sus `.smx` y Surge XT
+  (gratuito, GPL) para sus capas Surge.
 
 No hace falta Node, pnpm ni Rust: la app lleva su propio proceso (Node empaquetado, unos 114 MB).
 **Sin comprobar** en un Mac limpio.
 
 ## Instalar
 
-1. Abre `StudioMate_0.1.0_aarch64.dmg` y arrastra StudioMate a Aplicaciones.
+1. Abre `StudioMate_0.9.0_aarch64.dmg` y arrastra StudioMate a Aplicaciones.
 2. La app no está notarizada, así que macOS la bloquea la primera vez. Abre **Ajustes del
    Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente** junto al aviso de StudioMate.
    No desactives Gatekeeper ni otras protecciones. (Es el procedimiento de Apple para apps sin
@@ -60,6 +81,17 @@ Con cambios, Live mostrará un código para emparejar en cada sesión; sin empar
   permisos y los ajustes de IA. Borra las claves de IA desde Ajustes › IA (o en Acceso a Llaveros,
   servicio `lab.sensorium.studiomate.ai`). Quita también StudioMateProbe de la fila de Control
   Surface en Live.
+
+## Uso diario
+
+1. Abre Live y tu set; luego StudioMate (modo compañero al lado de Live si la pantalla es pequeña).
+2. Pide en el chat lo que quieres («prepárame una sesión de piano orgánico», «escribe Lam, Fa, Do,
+   Sol en Piano»): cada cambio llega como plan y lo apruebas.
+3. Para importar de SynthMate: **Importar** en la cabecera.
+4. Si no te convence un cambio de sonido: **A · antes** / **B · después** en su tarjeta; para lo
+   demás, ⌘Z en Live.
+5. Para tocar: activa **Modo directo** (Ajustes) para que la IA no compita con el audio.
+6. Guarda tú el set en Live; StudioMate nunca guarda ni cierra proyectos.
 
 ## Qué no contiene el paquete
 

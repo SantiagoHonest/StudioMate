@@ -47,25 +47,53 @@ console.log(`OK: no personal paths in ${join(bundle, 'macos')}`);
 // styled image Tauri makes needs Finder automation permission, which StudioMate does not ask for.
 // Staged outside the repository: hdiutil has failed with "resource busy" on a folder inside it.
 const staging = mkdtempSync(join(tmpdir(), 'studiomate-dmg-'));
-const image = join(bundle, 'StudioMate_0.1.0_aarch64.dmg');
+const { version } = JSON.parse(readFileSync(join(desktop, 'src-tauri/tauri.conf.json'), 'utf8'));
+const image = join(bundle, `StudioMate_${version}_aarch64.dmg`);
 rmSync(join(bundle, 'dmg-staging'), { recursive: true, force: true });
 rmSync(image, { force: true });
 run('ditto', [join(bundle, 'macos/StudioMate.app'), join(staging, 'StudioMate.app')]);
 symlinkSync('/Applications', join(staging, 'Applications'));
-// An explicit size and file system: hdiutil's own estimate fails on some APFS volumes.
-run('hdiutil', [
-  'create',
-  '-volname',
-  'StudioMate',
-  '-srcfolder',
-  staging,
-  '-fs',
-  'HFS+',
-  '-size',
-  '300m',
-  '-format',
-  'UDZO',
-  image,
-]);
+// `diskutil image` (newer macOS) builds from the folder without mounting anything; hdiutil
+// -srcfolder has failed with "resource busy" while other StudioMate images were mounted.
+const hasDiskutilImage = (() => {
+  try {
+    execFileSync('diskutil', ['image', 'create', 'from', '--help'], { stdio: 'ignore' });
+    return true;
+  } catch (error) {
+    console.log(
+      `diskutil image is not available here (${String(error).slice(0, 80)}); using hdiutil`,
+    );
+    return false;
+  }
+})();
+if (hasDiskutilImage) {
+  run('diskutil', [
+    'image',
+    'create',
+    'from',
+    '--format',
+    'UDZO',
+    '--volumeName',
+    'StudioMate',
+    staging,
+    image,
+  ]);
+} else {
+  // An explicit size and file system: hdiutil's own estimate fails on some APFS volumes.
+  run('hdiutil', [
+    'create',
+    '-volname',
+    'StudioMate',
+    '-srcfolder',
+    staging,
+    '-fs',
+    'HFS+',
+    '-size',
+    '300m',
+    '-format',
+    'UDZO',
+    image,
+  ]);
+}
 rmSync(staging, { recursive: true, force: true });
 console.log(`Disk image: ${image}`);

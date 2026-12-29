@@ -40,7 +40,7 @@ const METHODS: &[&str] = &[
     "unlockWrites",
     "emergencyStop", "execute", "proposals", "approve", "reject", "plans", "planEdit",
     "planRefresh", "planApprove", "planResume", "planCancel", "history", "scriptStatus",
-    "scriptInstall", "scriptUninstall", "scriptRestore", "connections", "integrationsStatus", "integrationTest", "assistantSettings", "providerUpdate",
+    "scriptInstall", "scriptUninstall", "scriptRestore", "connections", "integrationsStatus", "integrationTest", "smxCandidates", "smxPreview", "smxImport", "soundEntries", "soundSwitch", "assistantSettings", "providerUpdate",
     "providerSelect", "providerModels", "assistantSend", "assistantCancel", "assistantReset",
     "performanceGet", "performanceSet", "localModelUnload",
 ];

@@ -39,9 +39,20 @@ export const manifestSchema = z.looseObject({
     .nullable()
     .optional(),
   sources: z.array(sourceSchema).max(64),
-  files: z.array(z.looseObject({ path, bytes: z.int().min(0), crc32: z.string().regex(/^[0-9a-f]{8}$/) })).max(4096),
+  files: z
+    .array(z.looseObject({ path, bytes: z.int().min(0), crc32: z.string().regex(/^[0-9a-f]{8}$/) }))
+    .max(4096),
   dependencies: z
-    .array(z.looseObject({ name: text(80), version: text(80).optional(), required: z.boolean().optional(), why: text().optional(), license: text().optional(), url: text().optional() }))
+    .array(
+      z.looseObject({
+        name: text(80),
+        version: text(80).optional(),
+        required: z.boolean().optional(),
+        why: text().optional(),
+        license: text().optional(),
+        url: text().optional(),
+      }),
+    )
     .max(32)
     .default([]),
   caveats: z.array(text(600)).max(64).default([]),
@@ -53,15 +64,38 @@ export const soundFileSchema = z.looseObject({
   identity: text(),
   chosen: z.string().max(40),
   implementations: z
-    .array(z.looseObject({ engine: z.string().max(40), role: z.string().max(40), label: text(120), equivalence: z.string().max(40) }))
+    .array(
+      z.looseObject({
+        engine: z.string().max(40),
+        role: z.string().max(40),
+        label: text(120),
+        equivalence: z.string().max(40),
+      }),
+    )
     .max(16),
   frozen: z.looseObject({ audio: path, upToDate: z.boolean().optional() }).optional(),
 });
 
 export const scenesFileSchema = z.looseObject({
-  sections: z.array(z.looseObject({ id: text(80), name: text(80), bars: z.number().min(0), repeats: z.number().min(0).default(1) })).max(256),
+  sections: z
+    .array(
+      z.looseObject({
+        id: text(80),
+        name: text(80),
+        bars: z.number().min(0),
+        repeats: z.number().min(0).default(1),
+      }),
+    )
+    .max(256),
   regions: z
-    .array(z.looseObject({ name: text(80), start: z.number().min(0), length: z.number().min(0), sectionId: text(80).optional() }))
+    .array(
+      z.looseObject({
+        name: text(80),
+        start: z.number().min(0),
+        length: z.number().min(0),
+        sectionId: text(80).optional(),
+      }),
+    )
     .max(1024)
     .default([]),
 });

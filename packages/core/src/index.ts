@@ -17,3 +17,4 @@ export {
   type WorkflowPlan,
 } from './workflow-music.js';
 export * from './sound-design.js';
+export * from './synthmate-import.js';

@@ -26,6 +26,7 @@ casos, StudioMate solo ejecuta operaciones tipadas y la misma política decide.
 | `contracts` | Operaciones y esquemas, errores, `AbletonAdapter`, contratos futuros | zod |
 | `music` | Teoría musical determinista (acordes ES/EN, tonalidades, grados, conducción de voces, ritmo, baterías, transformaciones, análisis), sin dependencias ni E/S | — |
 | `audio-analysis` | Prototipo M3: LUFS, true peak, bandas y correlación sobre búferes PCM; sin captura | — |
+| `synthmate` | Lector seguro de paquetes `.smx` de SynthMate (ZIP sin compresión, CRC, rutas, MIDI, WAV/FLAC, esquemas); no ejecuta nada del paquete | zod |
 | `core` | Permisos, validación, idempotencia, cola, límites, timeouts por categoría, registro, planes, flujos musicales (`workflow-*.ts`), diseño sonoro acotado (`sound-design.ts`) | contracts, music |
 | `simulator` | Adaptador en memoria con límites por edición y fallos inyectables | contracts |
 | `ableton` | Adaptador real (solo lectura), Remote Script en Python, instalador | contracts, zod |
@@ -43,6 +44,17 @@ MCP los ven como herramientas que proponen. El Remote Script 0.4 está dividido 
 y su `hello` declara las lecturas y cambios que conoce: las operaciones de 0.4 no se ofrecen con
 un script anterior. Permisos y detección de capacidades viven dentro de `core` y del contrato
 del adaptador.
+
+Fase 07: `prepare_template` (16.º flujo) usa los perfiles y plantillas declarativos de
+`contracts/src/studio-profiles.ts`. La importación de SynthMate (`core/src/synthmate-import.ts`,
+puro) convierte una inspección y las elecciones de la persona en un plan de hasta 160 pasos;
+`desktop-host/src/synthmate-import.ts` es el único sitio que lee el `.smx` elegido y copia sus
+archivos a `~/Music/StudioMate/Imports/<id>/` (carpeta nueva siempre). Las operaciones
+`import_midi_clip` e `import_audio_clip` son **solo de la app**: ni el MCP ni el asistente pueden
+proponerlas. El Remote Script 0.5 añade `changes_import.py`, que reconstruye la ruta a partir de
+dos nombres validados y comprueba que queda dentro de la carpeta de importaciones. La memoria de
+sonido (`desktop-host/src/sound-memory.ts`) guarda antes/después de cada `set_device_parameter`
+aplicado para el A/B; se borra al desconectar.
 
 ## Flujo de una escritura
 

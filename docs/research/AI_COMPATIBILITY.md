@@ -66,6 +66,35 @@ y `propose_plan`; las instrucciones piden un plan para dos o más cambios.
 
 ## Resultados con modelos locales
 
+### Modelo ligero frente a qwen3.5:9b (Prompt 07, 2026-12-29)
+
+`node scripts/eval/assistant-eval.mjs --model …`: los mismos 11 casos (E1–E7, E9–E12) con el chat
+interno contra el **simulador**, sin aprobar nada ni tocar Live. Una pasada por modelo, uno detrás
+de otro; el modelo se descarga al terminar.
+
+| | `qwen3.5:4b` (4,5 B, nvfp4, Apache 2.0) | `qwen3.5:9b` |
+| --- | --- | --- |
+| Descarga | 4,0 GB | 7,6 GB |
+| Memoria cargado (`ollama ps`) | 4,4 GB | 8,0 GB |
+| Aciertos (flujo correcto y plan listo) | **11/11** | 9/11 |
+| Mediana por petición | **11,2 s** | 71,6 s |
+| Fallos | — | E4 superó el límite de 3 min; E12 no encontró la pista «Lead» y preguntó |
+| Errores de protocolo | 0 | 0 |
+
+Lectura honesta:
+
+- Durante la pasada del 9b el equipo hacía otras tareas (capturas de pantalla con Chrome y Vite),
+  y con 8 GB cargados en 16 GB hay presión de memoria: sus tiempos están probablemente inflados.
+  La pasada del 4b corrió con el equipo tranquilo.
+- Una sola pasada no mide fiabilidad; los dos aciertan la herramienta cuando responden.
+- **Recomendación:** `qwen3.5:4b` como modelo por defecto en un Mac de 16 GB junto a Live (la
+  mitad de memoria y respuestas en ~10 s); `qwen3.5:9b` cuando Live no está sonando y se quiere
+  más contexto. El modo directo sigue siendo necesario: los cortes de audio con Ollama generando
+  **no están resueltos** hasta medirlos en Live real (validación C4).
+- Sin proveedores de pago: ambos son locales y gratuitos.
+
+### Primera medida (2026-12-27)
+
 `tests/manual/ollama-acceptance.mjs`, 8k de contexto, `temperature 0`, sin *thinking*, una pasada
 el 2026-12-27 en este equipo. Una sola ejecución: no es una medida de fiabilidad.
 

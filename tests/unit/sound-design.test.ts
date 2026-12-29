@@ -104,3 +104,64 @@ describe('sound design: intents become bounded parameter changes (M2.5)', () => 
     ).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 });
+
+describe('restore_sound and A/B (simulator)', () => {
+  const values = async (trackId: string, deviceIndex: number) =>
+    (await simulator.getDeviceParameters(trackId, deviceIndex, 0, 200)).parameters.map(
+      (p) => p.value,
+    );
+
+  it('goes back to A and forward to B, touching only the changed parameters', async () => {
+    const leadId = await leadWithReverb();
+    const before = await values(leadId, 0);
+    await approved('shape_sound', { track: 'Lead', intent: 'brighter', amount: 'clear' });
+    const after = await values(leadId, 0);
+    const changed = after.flatMap((value, index) => (value === before[index] ? [] : [index]));
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed.length).toBeLessThanOrEqual(4); // the bounded change, nothing else
+
+    const [entry] = session.soundEntries();
+    if (!entry) throw new Error('no sound remembered');
+    expect(entry.side).toBe('B');
+    expect(entry.changes.map((change) => change.parameterIndex).sort()).toEqual(changed.sort());
+
+    const back = await session.soundSwitch(entry.id, 'A');
+    expect(back).toMatchObject({ side: 'A', applied: changed.length, kept: [] });
+    expect(await values(leadId, 0)).toEqual(before);
+    await session.soundSwitch(entry.id, 'B');
+    expect(await values(leadId, 0)).toEqual(after);
+    // Switching never creates new A/B entries of its own.
+    expect(session.soundEntries()).toHaveLength(1);
+  });
+
+  it('leaves alone a parameter the person moved afterwards, and says so', async () => {
+    const leadId = await leadWithReverb();
+    await approved('shape_sound', { track: 'Lead', intent: 'brighter', amount: 'clear' });
+    const [entry] = session.soundEntries();
+    const [first] = entry?.changes ?? [];
+    if (!entry || !first) throw new Error('no sound remembered');
+    // A later manual change of the same parameter.
+    const moved = await session.proposePlan(
+      'Manual',
+      [
+        {
+          id: 'm',
+          operation: 'set_device_parameter',
+          args: {
+            trackId: leadId,
+            deviceIndex: first.deviceIndex,
+            parameterIndex: first.parameterIndex,
+            parameterName: first.name,
+            value: (first.before + first.after) / 2,
+          },
+        },
+      ],
+      'manual',
+    );
+    await session.approvePlan(moved.id, moved.fingerprint);
+    const result = await session.soundSwitch(entry.id, 'A');
+    expect(result.kept).toContain(first.name);
+    const now = (await values(leadId, first.deviceIndex))[first.parameterIndex];
+    expect(now).toBeCloseTo((first.before + first.after) / 2, 6);
+  });
+});

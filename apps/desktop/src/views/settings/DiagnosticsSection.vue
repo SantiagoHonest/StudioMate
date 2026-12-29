@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
+import packageInfo from '../../../package.json';
 import { t } from '../../i18n';
 import { usePermissionsStore } from '../../stores/permissions';
 import { useStudioStore } from '../../stores/studio';
@@ -8,6 +9,8 @@ import { useStudioStore } from '../../stores/studio';
 const studio = useStudioStore();
 const permissions = usePermissionsStore();
 
+const appVersion = packageInfo.version;
+
 onMounted(() => void studio.refreshScript());
 </script>
 
@@ -15,6 +18,8 @@ onMounted(() => void studio.refreshScript());
   <div class="stack">
     <h2>{{ t('settings.diagnostics') }}</h2>
     <dl class="facts">
+      <dt>{{ t('diagnostics.app') }}</dt>
+      <dd>StudioMate {{ appVersion }}</dd>
       <dt>{{ t('diagnostics.target') }}</dt>
       <dd>
         {{ studio.status.target ?? '—' }} · {{ studio.status.simulated ? 'simulated' : 'live' }}

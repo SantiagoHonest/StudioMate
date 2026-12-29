@@ -99,7 +99,9 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
   const raw = json(await readEntry(file, manifestEntry, 1024 * 1024)) as Record<string, unknown>;
   if (raw.format !== SMX_FORMAT) throw new PackageError('Not a SynthMate package');
   if (typeof raw.version === 'number' && raw.version > SMX_MAX_VERSION) {
-    throw new PackageError(`The package is version ${String(raw.version)}: StudioMate reads up to ${String(SMX_MAX_VERSION)}`);
+    throw new PackageError(
+      `The package is version ${String(raw.version)}: StudioMate reads up to ${String(SMX_MAX_VERSION)}`,
+    );
   }
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) throw new PackageError('manifest.json is incomplete or unexpected');
@@ -107,7 +109,8 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
 
   const warnings: string[] = [];
   const { files, usable } = checkFiles(manifest, entries, byPath);
-  for (const f of files) if (f.state !== 'ok') warnings.push(`${f.path}: ${f.state}${f.reason ? ` (${f.reason})` : ''}`);
+  for (const f of files)
+    if (f.state !== 'ok') warnings.push(`${f.path}: ${f.state}${f.reason ? ` (${f.reason})` : ''}`);
 
   const small = async (path: string | undefined, max = SMALL): Promise<Uint8Array | null> => {
     const entry = path ? usable.get(path) : undefined;
@@ -119,13 +122,17 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       return null;
     }
   };
-  const audio = async (path: string | undefined): Promise<({ path: string } & AudioInfo) | null> => {
+  const audio = async (
+    path: string | undefined,
+  ): Promise<({ path: string } & AudioInfo) | null> => {
     const entry = path ? usable.get(path) : undefined;
     if (!entry || !path) return null;
     try {
       const read = (offset: number, length: number) =>
         file.read(entry.offset + offset, Math.max(0, Math.min(length, entry.size - offset)));
-      const info = path.endsWith('.flac') ? flacInfo(await read(0, 42)) : await wavInfo(read, entry.size);
+      const info = path.endsWith('.flac')
+        ? flacInfo(await read(0, 42))
+        : await wavInfo(read, entry.size);
       return { path, ...info };
     } catch (error) {
       warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
@@ -157,7 +164,8 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       ? sound.data.implementations.find((impl) => impl.role === 'chosen')
       : undefined;
     const frozen = await audio(source.frozen);
-    const surgeState = source.surge?.state && usable.has(source.surge.state) ? source.surge.state : null;
+    const surgeState =
+      source.surge?.state && usable.has(source.surge.state) ? source.surge.state : null;
     layers.push({
       id: source.id,
       label: source.label,
@@ -247,7 +255,12 @@ function checkFiles(
     const verdict = checkPackagePath(listedFile.path);
     const entry = byPath.get(listedFile.path);
     if (!verdict.ok) {
-      files.push({ path: listedFile.path, bytes: listedFile.bytes, state: 'refused', reason: verdict.reason });
+      files.push({
+        path: listedFile.path,
+        bytes: listedFile.bytes,
+        state: 'refused',
+        reason: verdict.reason,
+      });
     } else if (!entry) {
       files.push({ path: listedFile.path, bytes: listedFile.bytes, state: 'missing' });
     } else if (entry.size !== listedFile.bytes || hex(entry.crc32) !== listedFile.crc32) {
@@ -273,7 +286,9 @@ function sectionsOf(data: unknown, beatsPerBar: number): SmxSection[] {
   const bars = new Map(sections.map((s) => [s.id, s.bars * (s.repeats || 1)]));
   // Ticks per bar from a region whose section length is known; SynthMate counts 480 per beat.
   const sample = regions.find((r) => (bars.get(r.sectionId ?? '') ?? 0) > 0 && r.length > 0);
-  const ticksPerBar = sample ? sample.length / (bars.get(sample.sectionId ?? '') ?? 1) : 480 * beatsPerBar;
+  const ticksPerBar = sample
+    ? sample.length / (bars.get(sample.sectionId ?? '') ?? 1)
+    : 480 * beatsPerBar;
   return regions
     .map((region) => ({
       name: region.name,
@@ -285,8 +300,9 @@ function sectionsOf(data: unknown, beatsPerBar: number): SmxSection[] {
 
 /** Per layer, the ways of playing that SynthMate only applies live (read, never trusted). */
 function liveModesOf(project: unknown): Record<string, string[]> {
-  const sounds = (project as { state?: { layerSounds?: Record<string, { values?: Record<string, unknown> }> } })
-    .state?.layerSounds;
+  const sounds = (
+    project as { state?: { layerSounds?: Record<string, { values?: Record<string, unknown> }> } }
+  ).state?.layerSounds;
   if (!sounds || typeof sounds !== 'object') return {};
   const out: Record<string, string[]> = {};
   for (const [layer, sound] of Object.entries(sounds)) {

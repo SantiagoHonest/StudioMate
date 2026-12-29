@@ -56,6 +56,7 @@ class LiveState(object):
             "performance": lambda _params: self.performance(),
             "meters": lambda _params: self.meters(),
             "routing": self.routing,
+            "arrangement_clips": self.arrangement_clips,
         }
 
     def session_settings(self):
@@ -127,4 +128,28 @@ class LiveState(object):
                     "canBeArmed": bool(_get(track, "can_be_armed", False)),
                     "arm": _flag(_get(track, "arm")),
                 }
+        raise BridgeError("NOT_FOUND", "Track not found")
+
+    def arrangement_clips(self, params):
+        """The track's Arrangement clips, in beats (notes counted for the first 64 MIDI clips)."""
+        wanted = params.get("trackId")
+        for index, track in enumerate(_get(self._song(), "tracks", [])):
+            if self._track_id(track, "index-%d" % index) != wanted:
+                continue
+            out = []
+            for position, clip in enumerate(list(_get(track, "arrangement_clips", []))[:512]):
+                is_audio = bool(_get(clip, "is_audio_clip", False))
+                count = None
+                if not is_audio and position < 64:
+                    span = max(_get(clip, "length", 0) or 0, _get(clip, "loop_end", 0) or 0)
+                    count = len(clip.get_notes_extended(0, 128, 0.0, span))
+                out.append({
+                    "name": _text(_get(clip, "name")),
+                    "startBeats": _get(clip, "start_time", 0),
+                    "endBeats": _get(clip, "end_time", 0),
+                    "isAudio": is_audio,
+                    "noteCount": count,
+                    "warping": _flag(_get(clip, "warping")) if is_audio else None,
+                })
+            return {"clips": out}
         raise BridgeError("NOT_FOUND", "Track not found")

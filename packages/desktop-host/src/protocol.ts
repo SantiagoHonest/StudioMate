@@ -1,5 +1,5 @@
 import { StudioMateError } from '@studiomate/contracts';
-import { PROFILES, RULES, WRITE_OPERATIONS } from '@studiomate/core';
+import { PROFILES, RULES, WRITE_OPERATIONS, type ImportChoices } from '@studiomate/core';
 import * as z from 'zod/v4';
 import type { Assistant } from './assistant.js';
 import { clientExamples } from './connections.js';
@@ -8,6 +8,7 @@ import { performanceSchema } from './performance.js';
 import { SHARE_LEVELS } from './provider-settings.js';
 import { PROVIDER_IDS } from './providers.js';
 import type { StudioSession } from './session.js';
+import { listCandidates, previewImport, startImport, summaryOf } from './synthmate-import.js';
 
 const none = z.strictObject({});
 const requestId = z.strictObject({ requestId: z.string().max(128) });
@@ -23,9 +24,23 @@ const withoutUndefined = <T extends Record<string, unknown>>(value: T) =>
     [K in keyof T]?: Exclude<T[K], undefined>;
   };
 
+/** A SynthMate package the person chose: the only path the interface ever sends. */
+const smxPath = z
+  .string()
+  .min(2)
+  .max(1024)
+  .regex(/\.smx$/i);
+const importChoices = z.strictObject({
+  mode: z.enum(['sound', 'editing', 'hybrid']),
+  layers: z.record(z.string().max(40), z.enum(['audio', 'midi', 'both', 'skip'])).optional(),
+  locators: z.boolean().optional(),
+  sectionScenes: z.boolean().optional(),
+  mixReference: z.boolean().optional(),
+});
+
 /**
- * Closed list of what the interface can ask for. There is no generic command, no path and no
- * shell: each entry maps to one method of the session.
+ * Closed list of what the interface can ask for. There is no generic command and no shell;
+ * the only path is a chosen .smx package. Each entry maps to one method of the session.
  */
 export function createMethods(session: StudioSession, assistant: Assistant) {
   return {
@@ -121,6 +136,37 @@ export function createMethods(session: StudioSession, assistant: Assistant) {
       clients: session.recentExternalClients(),
     })),
     integrationTest: method(none, () => testExternalLink(session.directory)),
+    soundEntries: method(none, () => session.soundEntries()),
+    soundSwitch: method(
+      z.strictObject({ entryId: z.string().max(80), side: z.enum(['A', 'B']) }),
+      ({ entryId, side }) => session.soundSwitch(entryId, side),
+    ),
+    smxCandidates: method(none, () => listCandidates()),
+    smxPreview: method(
+      z.strictObject({ path: smxPath, choices: importChoices }),
+      async ({ path, choices }) => {
+        const { inspection, plan } = await previewImport(
+          session,
+          path,
+          withoutUndefined(choices) as ImportChoices,
+        );
+        return {
+          inspection: summaryOf(inspection),
+          plan: { ...plan.facts, steps: plan.steps.length },
+        };
+      },
+    ),
+    smxImport: method(
+      z.strictObject({ path: smxPath, choices: importChoices }),
+      async ({ path, choices }) => {
+        const { plan, folder } = await startImport(
+          session,
+          path,
+          withoutUndefined(choices) as ImportChoices,
+        );
+        return { planId: plan.id, folder };
+      },
+    ),
     assistantSettings: method(none, () => assistant.getSettings()),
     providerUpdate: method(
       z.strictObject({

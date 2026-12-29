@@ -64,6 +64,21 @@ export const routingSchema = z.object({
   arm: z.boolean().nullable(),
 });
 
+export const arrangementClipsSchema = z.object({
+  clips: z
+    .array(
+      z.object({
+        name: z.string(),
+        startBeats: z.number(),
+        endBeats: z.number(),
+        isAudio: z.boolean(),
+        noteCount: z.int().min(0).nullable(),
+        warping: z.boolean().nullable(),
+      }),
+    )
+    .max(512),
+});
+
 export const pairBeginSchema = z.object({ word: z.string(), expiresIn: count });
 export const pairFinishSchema = z.object({ keyId: z.string(), sessionId: z.string() });
 export const lockSchema = z.object({ locked: z.literal(true) });

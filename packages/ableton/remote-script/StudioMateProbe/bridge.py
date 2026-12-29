@@ -13,7 +13,9 @@ import stat
 import time
 
 PROTOCOL_VERSION = 1
-MAX_REQUEST_BYTES = 4096
+# An import carries a whole part (up to 8192 notes); the socket is the user's own (0600).
+MAX_REQUEST_BYTES = 1024 * 1024
+RECEIVE_CHUNK = 64 * 1024
 MAX_RESPONSE_BYTES = 512 * 1024
 MAX_CLIENTS = 4
 MAX_REQUESTS_PER_TICK = 8
@@ -138,14 +140,22 @@ class Bridge(object):
         self._clients.append(_Client(connection))
 
     def _receive(self, client):
-        try:
-            data = client.connection.recv(MAX_REQUEST_BYTES)
-        except BlockingIOError:
-            return
-        if not data:
-            raise BridgeError("CLOSED", "Client closed the connection")
-        client.inbound += data
-        client.last_activity = time.time()
+        # Read what is waiting now, in chunks, up to one request's worth per tick.
+        received = 0
+        while received <= MAX_REQUEST_BYTES:
+            try:
+                data = client.connection.recv(RECEIVE_CHUNK)
+            except BlockingIOError:
+                break
+            if not data:
+                if received == 0:
+                    raise BridgeError("CLOSED", "Client closed the connection")
+                break
+            client.inbound += data
+            received += len(data)
+            client.last_activity = time.time()
+            if b"\n" in data:
+                break
 
     def _process(self, client, budget):
         while budget > 0 and b"\n" in client.inbound:

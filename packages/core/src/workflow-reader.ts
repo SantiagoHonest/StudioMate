@@ -18,6 +18,7 @@ export type LiveReader = Pick<
   | 'getClipNotes'
   | 'searchLibrary'
   | 'getDeviceParameters'
+  | 'getCapabilities'
 >;
 
 /** What a workflow sees of Live, with the reads it needs and nothing else. */

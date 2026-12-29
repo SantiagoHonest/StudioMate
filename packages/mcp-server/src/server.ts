@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import {
+  APP_ONLY_OPERATIONS,
   OPERATIONS,
   planInputSchema,
   requestStatusSchema,
@@ -80,6 +81,7 @@ export function createServer(run: Runner, link?: DesktopLink): McpServer {
   );
 
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
+    if (APP_ONLY_OPERATIONS.includes(name)) continue; // only StudioMate Desktop's importer
     const { title, description, effect, input }: OperationDefinition = OPERATIONS[name];
     server.registerTool(
       name,

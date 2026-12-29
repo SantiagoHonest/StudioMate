@@ -21,7 +21,13 @@ export const SCRIPT_NAME = 'StudioMateProbe';
 const MANIFEST = '.studiomate-manifest.json';
 const WRITER = 'writer.py';
 /** Files installed only with --with-writes: authorization, the changes and their checks. */
-export const WRITE_FILES = [WRITER, 'changes.py', 'changes_live.py', 'checks.py'];
+export const WRITE_FILES = [
+  WRITER,
+  'changes.py',
+  'changes_live.py',
+  'changes_import.py',
+  'checks.py',
+];
 
 /** Resolved lazily: a bundled app passes its own resource folder instead. */
 const defaultSource = (): string =>

@@ -65,7 +65,8 @@ const ascii = (b: Uint8Array, at: number, length: number) =>
 
 /** Every note of a Standard MIDI File (format 0 or 1, ticks per beat), paired on/off. */
 export function parseMidi(bytes: Uint8Array): ParsedMidi {
-  if (ascii(bytes, 0, 4) !== 'MThd' || be32(bytes, 4) < 6) throw new PackageError('Not a MIDI file');
+  if (ascii(bytes, 0, 4) !== 'MThd' || be32(bytes, 4) < 6)
+    throw new PackageError('Not a MIDI file');
   const trackCount = be16(bytes, 10);
   const division = be16(bytes, 12);
   if ((division & 0x8000) !== 0 || division === 0) {
@@ -82,7 +83,8 @@ export function parseMidi(bytes: Uint8Array): ParsedMidi {
   let at = 8 + be32(bytes, 4);
   for (let t = 0; t < trackCount && at + 8 <= bytes.length; t++) {
     const length = be32(bytes, at + 4);
-    if (ascii(bytes, at, 4) === 'MTrk') readTrack(new Reader(bytes, Math.min(bytes.length, at + 8 + length)), at + 8, out);
+    if (ascii(bytes, at, 4) === 'MTrk')
+      readTrack(new Reader(bytes, Math.min(bytes.length, at + 8 + length)), at + 8, out);
     at += 8 + length;
   }
   out.notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
@@ -97,12 +99,15 @@ function readTrack(reader: Reader, start: number, out: ParsedMidi) {
   const beat = (ticks: number) => ticks / out.ticksPerBeat;
   while (!reader.done) {
     tick += reader.variable();
-    let byte = reader.byte();
+    const byte = reader.byte();
     if (byte === 0xff) {
       const type = reader.byte();
       const data = reader.take(reader.variable());
       if (type === 0x51 && data.length === 3 && out.tempo === null) {
-        out.tempo = Math.round((60_000_000 / (((data[0] ?? 0) << 16) | ((data[1] ?? 0) << 8) | (data[2] ?? 0))) * 1000) / 1000;
+        out.tempo =
+          Math.round(
+            (60_000_000 / (((data[0] ?? 0) << 16) | ((data[1] ?? 0) << 8) | (data[2] ?? 0))) * 1000,
+          ) / 1000;
       } else if (type === 0x58 && data.length >= 2 && out.timeSignature === null) {
         out.timeSignature = { numerator: data[0] ?? 4, denominator: 2 ** (data[1] ?? 2) };
       } else if (type === 0x06) {
@@ -119,8 +124,7 @@ function readTrack(reader: Reader, start: number, out: ParsedMidi) {
     if ((byte & 0x80) !== 0) status = byte;
     else {
       if (status === 0) throw new PackageError('Damaged MIDI file');
-      reader.at--; // running status: this byte is data
-      byte = status;
+      reader.at--; // running status: this byte is data, the status is the last one
     }
     const kind = status & 0xf0;
     const channel = status & 0x0f;
@@ -163,13 +167,15 @@ export async function wavInfo(
   size: number,
 ): Promise<AudioInfo> {
   const head = await read(0, 12);
-  if (ascii(head, 0, 4) !== 'RIFF' || ascii(head, 8, 4) !== 'WAVE') throw new PackageError('Not a WAV file');
+  if (ascii(head, 0, 4) !== 'RIFF' || ascii(head, 8, 4) !== 'WAVE')
+    throw new PackageError('Not a WAV file');
   let at = 12;
   let format: { channels: number; sampleRate: number; bits: number } | null = null;
   for (let guard = 0; guard < 64 && at + 8 <= size; guard++) {
     const chunk = await read(at, 8);
     const id = ascii(chunk, 0, 4);
-    const length = (chunk[4] ?? 0) | ((chunk[5] ?? 0) << 8) | ((chunk[6] ?? 0) << 16) | ((chunk[7] ?? 0) << 24);
+    const length =
+      (chunk[4] ?? 0) | ((chunk[5] ?? 0) << 8) | ((chunk[6] ?? 0) << 16) | ((chunk[7] ?? 0) << 24);
     const chunkSize = length >>> 0;
     if (id === 'fmt ') {
       const fmt = await read(at + 8, Math.min(chunkSize, 40));
@@ -178,7 +184,9 @@ export async function wavInfo(
       format = { channels: le16(2), sampleRate: le32(4), bits: le16(14) };
     } else if (id === 'data') {
       if (!format || format.channels === 0 || format.bits === 0 || format.sampleRate === 0) break;
-      const frames = Math.floor(Math.min(chunkSize, size - at - 8) / (format.channels * (format.bits / 8)));
+      const frames = Math.floor(
+        Math.min(chunkSize, size - at - 8) / (format.channels * (format.bits / 8)),
+      );
       return { codec: 'wav', ...format, frames, seconds: frames / format.sampleRate };
     }
     at += 8 + chunkSize + (chunkSize % 2);
@@ -188,7 +196,8 @@ export async function wavInfo(
 
 /** The format and length of a FLAC file, from its STREAMINFO block. */
 export function flacInfo(head: Uint8Array): AudioInfo {
-  if (ascii(head, 0, 4) !== 'fLaC' || ((head[4] ?? 0) & 0x7f) !== 0) throw new PackageError('Not a FLAC file');
+  if (ascii(head, 0, 4) !== 'fLaC' || ((head[4] ?? 0) & 0x7f) !== 0)
+    throw new PackageError('Not a FLAC file');
   const info = head.subarray(8);
   const sampleRate = ((info[10] ?? 0) << 12) | ((info[11] ?? 0) << 4) | ((info[12] ?? 0) >> 4);
   const channels = (((info[12] ?? 0) >> 1) & 0x07) + 1;

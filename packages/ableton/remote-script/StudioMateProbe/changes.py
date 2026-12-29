@@ -10,6 +10,7 @@ from __future__ import absolute_import
 import re
 
 from .bridge import BridgeError
+from .changes_import import ImportChanges
 from .changes_live import LiveChanges
 from .checks import _db_of, _index, _name, _number, _require
 
@@ -33,10 +34,10 @@ DB_RANGE = (-70.0, 6.0)
 LOADABLE_CATEGORIES = ("instruments", "sounds", "drums", "audio_effects", "midi_effects")
 # Changes that restructure the set or load devices wait until Live is stopped.
 NEEDS_STOPPED = ("set_tempo", "create_track", "create_scene", "duplicate_scene", "load_device",
-                 "set_time_signature", "add_locator")
+                 "set_time_signature", "add_locator", "import_midi_clip", "import_audio_clip")
 
 
-class Changes(LiveChanges):
+class Changes(LiveChanges, ImportChanges):
     def __init__(self, song, application, track_id, variant):
         self._song = song
         self._application = application
@@ -66,6 +67,7 @@ class Changes(LiveChanges):
             "set_device_parameter": self.set_device_parameter,
         }
         self.actions.update(self.live_actions())
+        self.actions.update(self.import_actions())
 
     # --- Lookups ---
 

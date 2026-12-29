@@ -24,6 +24,7 @@ describe('MCP server over stdio', () => {
       'duplicate_scene',
       'fire_clip',
       'fire_scene',
+      'get_arrangement_clips',
       'get_capabilities',
       'get_clip_notes',
       'get_device_parameters',

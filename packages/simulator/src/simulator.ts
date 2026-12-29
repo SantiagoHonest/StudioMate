@@ -1,12 +1,14 @@
 import {
   EDITION_LIMITS,
   SCRIPT_04_CHANGES,
+  SCRIPT_05_CHANGES,
   StudioMateError,
   type AbletonAdapter,
   type AdapterCapabilities,
   type BrowserCategory,
   type BrowserPage,
   type BrowserQuery,
+  type ArrangementClip,
   type ChangeRequest,
   type ChangeResult,
   type ClipSummary,
@@ -64,6 +66,8 @@ interface SimTrack {
   sendsDb: number[];
   clips: SimClip[];
   devices: SimDevice[];
+  /** The Arrangement, for imports (simulated: an audio file is never read). */
+  arrangement: ArrangementClip[];
 }
 
 const RETURNS = ['A-Reverb', 'B-Delay'];
@@ -91,6 +95,7 @@ const CHANGE_KINDS: ChangeRequest['kind'][] = [
   'load_device',
   'set_device_parameter',
   ...SCRIPT_04_CHANGES,
+  ...SCRIPT_05_CHANGES,
 ];
 const DEFAULT_COLOR = '#ff9447';
 /** Changes that need the transport stopped, as in the Remote Script. */
@@ -102,6 +107,8 @@ const NEEDS_STOPPED = new Set<ChangeRequest['kind']>([
   'create_scene',
   'duplicate_scene',
   'load_device',
+  'import_midi_clip',
+  'import_audio_clip',
 ]);
 
 /**
@@ -474,7 +481,50 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
         return { stopped: true };
       case 'capture_midi':
         throw new StudioMateError('CONFLICT', 'Live has nothing to capture');
+      case 'import_midi_clip':
+      case 'import_audio_clip':
+        return this.importClip(change);
     }
+  }
+
+  getArrangementClips(trackId: string): Promise<ArrangementClip[]> {
+    return this.whenConnected(() =>
+      this.findTrack(trackId).arrangement.map((clip) => ({ ...clip })),
+    );
+  }
+
+  /** As the Remote Script: refuses a busy range or the wrong track type, never covers a clip. */
+  private importClip(
+    change: Extract<ChangeRequest, { kind: 'import_midi_clip' | 'import_audio_clip' }>,
+  ): ChangeResult {
+    const track = this.findTrack(change.trackId);
+    const isAudio = change.kind === 'import_audio_clip';
+    if (track.type !== (isAudio ? 'audio' : 'midi')) {
+      throw new StudioMateError(
+        'CONFLICT',
+        isAudio ? 'Audio files go on an audio track' : 'MIDI parts go on a MIDI track',
+      );
+    }
+    const start = change.startBeats;
+    const end = start + change.lengthBeats;
+    if (
+      track.arrangement.some((clip) => clip.startBeats < end - 1e-6 && clip.endBeats > start + 1e-6)
+    ) {
+      throw new StudioMateError(
+        'CONFLICT',
+        'That track already has a clip there in the Arrangement',
+      );
+    }
+    track.arrangement.push({
+      name: change.name ?? (isAudio ? change.file : 'MIDI'),
+      startBeats: start,
+      endBeats: end,
+      isAudio,
+      noteCount: isAudio ? null : change.notes.length,
+      warping: isAudio ? false : null,
+    });
+    track.arrangement.sort((a, b) => a.startBeats - b.startBeats);
+    return { trackId: track.id, startBeats: start };
   }
 
   private createTrack(type: 'midi' | 'audio', name: string | undefined): ChangeResult {
@@ -676,6 +726,7 @@ export class SimulatedAbletonAdapter implements AbletonAdapter {
       sendsDb: RETURNS.map(() => -70),
       clips: [],
       devices: [],
+      arrangement: [],
     };
     this.tracks.push(track);
     return track;

@@ -1,3 +1,12 @@
+import {
+  parameterValue,
+  SoundMemory,
+  stepsToSide,
+  type ParameterChange,
+  type Side,
+  type SoundEntry,
+} from './sound-memory.js';
+import { APP_ONLY_OPERATIONS } from '@studiomate/contracts';
 import { randomUUID } from 'node:crypto';
 import { AbletonLiveAdapter, stateDir, type LiveSessionInfo } from '@studiomate/ableton';
 import {
@@ -160,6 +169,7 @@ export class StudioSession {
   private readonly proposals: MemoryProposalStore;
   private readonly cards = new Map<string, ProposalCard>();
   private readonly plans = new Map<string, Plan>();
+  private readonly sound = new SoundMemory();
   private grants: Grant[] = [];
   private policy: Policy;
   private connection: Connection | null = null;
@@ -208,6 +218,7 @@ export class StudioSession {
     const connection = this.connection;
     this.connection = null;
     this.seen = { sessionId: null, setId: null, unreachableSince: null };
+    this.sound.clear(); // A/B values belong to the set that was connected
     this.pairingLost = null;
     this.revokeAll('system');
     if (connection?.live) {
@@ -722,6 +733,73 @@ export class StudioSession {
     return runWorkflow(name, args, adapter, AbortSignal.timeout(20_000));
   }
 
+  /** Sounds StudioMate changed in this Live session, with their A (before) and B (after). */
+  soundEntries(): SoundEntry[] {
+    return this.sound.list();
+  }
+
+  /**
+   * Takes one remembered change to A or B. The press in the app is the approval, as with
+   * «Parar todo»; permissions and the write lock still apply. A parameter the person moved
+   * since is left as it is and reported.
+   */
+  async soundSwitch(entryId: string, side: Side) {
+    const entry = this.sound.get(entryId);
+    if (!entry) throw new StudioMateError('NOT_FOUND', 'That sound change is no longer remembered');
+    const { adapter } = this.requireConnection();
+    const now = new Map<ParameterChange, number | null>();
+    for (const change of entry.changes) now.set(change, await this.parameterNow(adapter, change));
+    const { steps, kept, already } = stepsToSide(entry, side, (change) => now.get(change) ?? null);
+    if (steps.length === 0) {
+      if (kept.length === 0) this.sound.setSide(entryId, side);
+      return { side, applied: 0, kept, already };
+    }
+    const goal = `${side === 'A' ? 'Sonido anterior' : 'Sonido nuevo'}: ${entry.goal}`.slice(
+      0,
+      200,
+    );
+    const plan = await this.proposePlan(goal, steps, 'manual', undefined, {
+      kind: 'sound-ab',
+      side,
+      entry: entryId,
+      kept,
+    });
+    const done = await this.approvePlan(plan.id, plan.fingerprint);
+    if (done.status === 'done' && kept.length === 0) this.sound.setSide(entryId, side);
+    return { side, applied: steps.length, kept, already, status: done.status };
+  }
+
+  /** A parameter's value now; null (said in the log) when Live cannot answer it. */
+  private async parameterNow(
+    adapter: AbletonAdapter,
+    change: ParameterTarget,
+  ): Promise<number | null> {
+    try {
+      return await parameterValue(
+        adapter,
+        change.trackId,
+        change.deviceIndex,
+        change.parameterIndex,
+        AbortSignal.timeout(5_000),
+      );
+    } catch (error) {
+      console.error(
+        '[studiomate] parameter not readable for A/B:',
+        error instanceof Error ? error.message : error,
+      );
+      return null;
+    }
+  }
+
+  /** Reads Live for one of the app's own features (the importer). Callers only read. */
+  async readLive<T>(
+    read: (adapter: AbletonAdapter, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const { adapter, live } = this.requireConnection();
+    await live?.whenIdle();
+    return read(adapter, AbortSignal.timeout(20_000));
+  }
+
   /** For external clients: the plan is proposed here and waits for the person, as always. */
   async proposeWorkflow(name: string, args: unknown, origin: Origin, client?: string) {
     const outcome = await this.workflow(name, args);
@@ -737,9 +815,27 @@ export class StudioSession {
     origin: Origin,
     client?: string,
     facts?: Record<string, unknown>,
+    /** Only StudioMate's own importer plans longer than an assistant may. */
+    maxSteps?: number,
   ) {
+    const fromApp = origin === 'manual' || origin === 'system';
+    if (
+      !fromApp &&
+      steps.some((step) => (APP_ONLY_OPERATIONS as readonly string[]).includes(step.operation))
+    ) {
+      throw new StudioMateError(
+        'PERMISSION_DENIED',
+        'Imports are only prepared by StudioMate Desktop itself',
+      );
+    }
     await this.refreshLive();
-    const built = await buildPlan(goal, steps, await this.planContext(origin), client ?? origin);
+    const built = await buildPlan(
+      goal,
+      steps,
+      await this.planContext(origin),
+      client ?? origin,
+      fromApp ? maxSteps : undefined,
+    );
     const plan: Plan = facts ? { ...built, facts } : built;
     this.plans.set(plan.id, plan);
     this.trimPlans();
@@ -820,7 +916,10 @@ export class StudioSession {
       operation: 'plan',
       outcome: 'approved',
     });
-    const { executor } = this.requireConnection();
+    const { executor, adapter } = this.requireConnection();
+    // Parameter changes are remembered (before and after) so the person can go back: A/B.
+    const remember = plan.facts?.kind !== 'sound-ab';
+    const changes: ParameterChange[] = [];
     const started: Plan = { ...plan, status: 'running' };
     this.plans.set(id, started);
     this.events.emit('plans');
@@ -829,6 +928,9 @@ export class StudioSession {
       {
         apply: async (operation, input) => {
           const requestId = randomUUID();
+          const parameter =
+            remember && operation === 'set_device_parameter' ? parameterOf(input) : null;
+          const before = parameter ? await this.parameterNow(adapter, parameter) : null;
           const result = await executor.execute(
             operation,
             { ...input, requestId },
@@ -842,6 +944,10 @@ export class StudioSession {
             operation,
             outcome: result.ok ? 'ok' : result.error.code,
           });
+          if (result.ok && parameter && before !== null) {
+            const after = await this.parameterNow(adapter, parameter);
+            if (after !== null) changes.push({ ...parameter, before, after });
+          }
           if (result.ok) return { ok: true, data: result.data };
           // No answer is not "not applied": ask Live before anyone repeats it.
           const checked = await this.reconcile(operation, { ...input, requestId }, result);
@@ -858,6 +964,9 @@ export class StudioSession {
       },
     );
     this.plans.set(id, finished);
+    if (changes.length > 0) {
+      this.sound.record({ planId: id, goal: plan.goal, at: Date.now(), changes });
+    }
     this.history.add({
       origin: 'system',
       target: this.kind(),
@@ -1159,4 +1268,23 @@ function busyOf(live: AbletonLiveAdapter | null): LiveBusy | null {
 
 function messageOf(error: unknown): string {
   return error instanceof StudioMateError ? error.message : 'Unexpected error';
+}
+
+type ParameterTarget = Pick<ParameterChange, 'trackId' | 'deviceIndex' | 'parameterIndex'>;
+
+/** The parameter a set_device_parameter step changes. */
+function parameterOf(input: Record<string, unknown>): (ParameterTarget & { name: string }) | null {
+  const { trackId, deviceIndex, parameterIndex, parameterName } = input;
+  if (
+    typeof trackId !== 'string' ||
+    typeof deviceIndex !== 'number' ||
+    typeof parameterIndex !== 'number'
+  )
+    return null;
+  return {
+    trackId,
+    deviceIndex,
+    parameterIndex,
+    name: typeof parameterName === 'string' ? parameterName : `#${String(parameterIndex)}`,
+  };
 }
