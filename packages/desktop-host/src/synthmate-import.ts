@@ -33,6 +33,7 @@ import {
   inspectPackage,
   listEntries,
   safeFileName,
+  type LayerMidi,
   type RandomAccess,
   type SmxInspection,
 } from '@studiomate/synthmate';
@@ -136,15 +137,17 @@ export function summaryOf(inspection: SmxInspection) {
     ...inspection,
     layers: inspection.layers.map((layer) => ({
       ...layer,
-      midi: layer.midi && {
-        path: layer.midi.path,
-        notes: layer.midi.notes.length,
-        endBeats: layer.midi.endBeats,
-      },
+      midi: midiSummary(layer.midi),
+      performedMidi: midiSummary(layer.performedMidi),
     })),
     files: inspection.files.filter((file) => file.state !== 'ok'),
     fileCount: inspection.files.length,
   };
+}
+
+/** Note counts only: the notes themselves stay in the host. */
+function midiSummary(midi: LayerMidi | null) {
+  return midi && { path: midi.path, notes: midi.notes.length, endBeats: midi.endBeats };
 }
 
 /** What Live holds now, for the planner: reads only. */

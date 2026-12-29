@@ -3,7 +3,13 @@ import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { onDroppedFiles } from '../host';
 import { t } from '../i18n';
 import { useSynthmateStore } from '../stores/synthmate';
-import type { ImportMode, LayerRepresentation, SmxLayerSummary } from '../types';
+import type {
+  ImportLayerRow,
+  ImportMode,
+  LayerRepresentation,
+  MidiSource,
+  SmxLayerSummary,
+} from '../types';
 import ModalDialog from './ModalDialog.vue';
 
 const importer = useSynthmateStore();
@@ -27,7 +33,9 @@ const facts = computed(() => {
   if (!s) return [];
   return [
     t('import.tempo', { n: s.tempo }),
-    `${String(s.beatsPerBar)}/${String(s.denominator)}`,
+    s.meterKind === 'compound'
+      ? t('import.meterCompound', { meter: `${String(s.beatsPerBar)}/${String(s.denominator)}` })
+      : `${String(s.beatsPerBar)}/${String(s.denominator)}`,
     t('import.bars', { n: s.lengthBars }),
     t('import.sections', { n: s.sections.length }),
     t('import.size', { n: Math.round(s.bytes / 1024 / 1024) }),
@@ -42,6 +50,7 @@ let stopDrop: () => void = () => undefined;
 function contentOf(layer: SmxLayerSummary | undefined): string {
   if (!layer) return '';
   const parts: string[] = [];
+  if (layer.performedMidi) parts.push(t('import.performedNotes', { n: layer.performedMidi.notes }));
   if (layer.midi) parts.push(t('import.midiNotes', { n: layer.midi.notes }));
   if (layer.stem) parts.push(t('import.audioSeconds', { n: Math.round(layer.stem.seconds) }));
   if (layer.surge?.state) parts.push(t('import.surgeState'));
@@ -55,6 +64,19 @@ function engineLabel(engine: string): string {
 
 function onRepresentation(id: string, event: Event): void {
   void importer.setLayer(id, (event.target as HTMLSelectElement).value as LayerRepresentation);
+}
+
+function onMidiSource(id: string, event: Event): void {
+  void importer.setMidiSource(id, (event.target as HTMLSelectElement).value as MidiSource);
+}
+
+/** The MIDI choice only matters when the layer goes as MIDI and has both versions. */
+function choosesMidi(row: ImportLayerRow): boolean {
+  return row.midiSource !== null && row.midiSources.length > 1;
+}
+
+function hasTransfer(row: ImportLayerRow): boolean {
+  return row.kept.length + row.approximate.length + row.lost.length > 0;
 }
 
 function onOption(key: 'locators' | 'sectionScenes' | 'mixReference', event: Event): void {
@@ -158,6 +180,18 @@ onBeforeUnmount(() => {
                   {{ t(`import.rep_${option}`) }}
                 </option>
               </select>
+              <select
+                v-if="choosesMidi(row)"
+                class="midi-source"
+                :value="row.midiSource"
+                :disabled="importer.busy"
+                :aria-label="t('import.midiFrom', { layer: row.label })"
+                @change="onMidiSource(row.id, $event)"
+              >
+                <option v-for="source in row.midiSources" :key="source" :value="source">
+                  {{ t(`import.midiSource_${source}`) }}
+                </option>
+              </select>
             </td>
             <td>
               <span class="pill" :class="`fidelity-${row.fidelity}`">{{
@@ -166,6 +200,23 @@ onBeforeUnmount(() => {
               <ul v-if="row.notes.length" class="notes small muted">
                 <li v-for="note in row.notes" :key="note">{{ note }}</li>
               </ul>
+              <details v-if="hasTransfer(row)" class="transfer small">
+                <summary>{{ t('import.transfer') }}</summary>
+                <dl>
+                  <template v-if="row.kept.length">
+                    <dt>{{ t('import.kept') }}</dt>
+                    <dd v-for="item in row.kept" :key="item">{{ item }}</dd>
+                  </template>
+                  <template v-if="row.approximate.length">
+                    <dt>{{ t('import.approximate') }}</dt>
+                    <dd v-for="item in row.approximate" :key="item">{{ item }}</dd>
+                  </template>
+                  <template v-if="row.lost.length">
+                    <dt>{{ t('import.lost') }}</dt>
+                    <dd v-for="item in row.lost" :key="item">{{ item }}</dd>
+                  </template>
+                </dl>
+              </details>
             </td>
           </tr>
         </tbody>
@@ -351,6 +402,24 @@ onBeforeUnmount(() => {
 .notice ul {
   margin: 0.3rem 0 0;
   padding-left: 1.1rem;
+}
+.midi-source {
+  margin-top: 0.35rem;
+  display: block;
+  max-width: 100%;
+}
+.transfer {
+  margin-top: 0.35rem;
+}
+.transfer dl {
+  margin: 0.25rem 0 0;
+}
+.transfer dt {
+  font-weight: 600;
+  margin-top: 0.25rem;
+}
+.transfer dd {
+  margin: 0 0 0 0.75rem;
 }
 .actions {
   /* Always visible: the review scrolls under it. */

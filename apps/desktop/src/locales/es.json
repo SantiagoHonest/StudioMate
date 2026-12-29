@@ -738,7 +738,16 @@
     "prepare": "Preparar plan ({n} pasos)",
     "working": "Preparando…",
     "proposed": "Plan de importación listo en el chat: revísalo y apruébalo.",
-    "folder": "Archivos en {path}"
+    "folder": "Archivos en {path}",
+    "meterCompound": "{meter} (compuesto)",
+    "performedNotes": "MIDI interpretado, {n} notas",
+    "midiFrom": "Qué MIDI usar para {layer}",
+    "midiSource_performed": "Tal como suena (con arpegiador y Fantasma)",
+    "midiSource_written": "Tal como se escribió",
+    "transfer": "Qué llega a Live",
+    "kept": "Se conserva",
+    "approximate": "Aproximado",
+    "lost": "No se transfiere"
   },
   "sound": {
     "compare": "Comparar el sonido",

@@ -6,6 +6,7 @@ import type {
   ImportPlanFacts,
   ImportPreview,
   LayerRepresentation,
+  MidiSource,
   PackageCandidate,
   SmxSummary,
 } from '../types';
@@ -15,6 +16,7 @@ import { useUiStore } from './ui';
 interface Choices {
   mode: ImportMode;
   layers: Record<string, LayerRepresentation>;
+  midiSources: Record<string, MidiSource>;
   locators: boolean;
   sectionScenes: boolean;
   mixReference: boolean;
@@ -38,6 +40,7 @@ export const useSynthmateStore = defineStore('synthmate', () => {
     return {
       mode: 'hybrid',
       layers: {},
+      midiSources: {},
       locators: true,
       sectionScenes: false,
       mixReference: false,
@@ -95,11 +98,17 @@ export const useSynthmateStore = defineStore('synthmate', () => {
   async function setMode(mode: ImportMode): Promise<void> {
     choices.mode = mode;
     choices.layers = {};
+    choices.midiSources = {};
     await preview();
   }
 
   async function setLayer(id: string, representation: LayerRepresentation): Promise<void> {
     choices.layers = { ...choices.layers, [id]: representation };
+    await preview();
+  }
+
+  async function setMidiSource(id: string, source: MidiSource): Promise<void> {
+    choices.midiSources = { ...choices.midiSources, [id]: source };
     await preview();
   }
 
@@ -139,6 +148,7 @@ export const useSynthmateStore = defineStore('synthmate', () => {
     choose,
     setMode,
     setLayer,
+    setMidiSource,
     setOption,
     startImport,
   };

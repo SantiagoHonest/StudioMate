@@ -10,6 +10,7 @@ import {
   SMX_FORMAT,
   SMX_MAX_VERSION,
   soundFileSchema,
+  type SmxLayerMix,
   type SmxManifest,
 } from './manifest.js';
 import { flacInfo, parseMidi, wavInfo, type AudioInfo, type ParsedNote } from './media.js';
@@ -29,7 +30,10 @@ export interface SmxLayer {
   engine: LayerEngine;
   /** False for a stem in the package whose source the manifest does not declare. */
   declared: boolean;
-  midi: { path: string; notes: ParsedNote[]; endBeats: number } | null;
+  /** The MIDI as written or played. */
+  midi: LayerMidi | null;
+  /** Contract 2.1: the MIDI as it sounds (arpeggiator and Fantasma applied), when exported. */
+  performedMidi: LayerMidi | null;
   stem: ({ path: string } & AudioInfo) | null;
   frozen: ({ path: string; upToDate: boolean | null } & AudioInfo) | null;
   /** Surge XT: the exact state of the sound (.fxp) and the factory patch it came from. */
@@ -40,6 +44,14 @@ export interface SmxLayer {
   /** Ways of playing SynthMate applies live (arpeggiator, Fantasma): not in the written MIDI. */
   liveModes: string[];
   muted: boolean;
+  /** Contract 2.1: the layer's fader in Live's units (gainDb null: not given). */
+  mix: { gainDb: number | null; pan: number | null; color: string | null } | null;
+}
+
+export interface LayerMidi {
+  path: string;
+  notes: ParsedNote[];
+  endBeats: number;
 }
 
 export interface SmxSection {
@@ -65,8 +77,16 @@ export interface SmxInspection {
   exportMode: string | null;
   tempo: number;
   beatsPerBar: number;
-  /** SynthMate writes x/4 (its MIDI says so too). */
+  /** tempo.beatUnit (contract 2.1); 4 for older packages, which are always x/4. */
   denominator: number;
+  /** 6/8, 9/8, 12/8…: pulses of three; told to the person, Live counts the same bars. */
+  meterKind: 'simple' | 'compound';
+  /** Whether the stems already carry each layer's gain and pan (then Live must not add them). */
+  stemsIncludeMix: boolean;
+  /** SynthMate's automation lanes are in the package (they do not transfer to Live). */
+  hasAutomation: boolean;
+  /** Contract 2.1 fields found in this package. */
+  contract: string[];
   lengthBars: number;
   sections: SmxSection[];
   layers: SmxLayer[];
@@ -146,18 +166,25 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
   const mix = mixBytes ? mixFileSchema.safeParse(json(mixBytes)) : null;
   const muted = mix?.success ? mix.data.muted : {};
 
+  const midiFile = async (path: string | undefined): Promise<LayerMidi | null> => {
+    const bytes = await small(path);
+    if (!bytes || !path) return null;
+    try {
+      const parsedMidi = parseMidi(bytes);
+      midiMeta.push({ path, tempo: parsedMidi.tempo, timeSignature: parsedMidi.timeSignature });
+      return { path, notes: parsedMidi.notes, endBeats: parsedMidi.endBeats };
+    } catch (error) {
+      warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  };
+  const midiMeta: MidiMeta[] = [];
+  const layerMix = mix?.success ? mix.data.layers : {};
+
   const layers: SmxLayer[] = [];
   for (const source of manifest.sources) {
-    const midiBytes = await small(source.midi);
-    let midi: SmxLayer['midi'] = null;
-    if (midiBytes && source.midi) {
-      try {
-        const parsedMidi = parseMidi(midiBytes);
-        midi = { path: source.midi, notes: parsedMidi.notes, endBeats: parsedMidi.endBeats };
-      } catch (error) {
-        warnings.push(`${source.midi}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
+    const midi = await midiFile(source.midi);
+    const performedMidi = await midiFile(source.performedMidi);
     const soundBytes = await small(source.sound, 1024 * 1024);
     const sound = soundBytes ? soundFileSchema.safeParse(json(soundBytes)) : null;
     const chosen = sound?.success
@@ -172,6 +199,7 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       engine: knownEngine(source.engine),
       declared: true,
       midi,
+      performedMidi,
       stem: await audio(source.stem),
       frozen: frozen
         ? { ...frozen, upToDate: sound?.success ? (sound.data.frozen?.upToDate ?? null) : null }
@@ -185,6 +213,7 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       },
       liveModes: liveModes[source.id] ?? [],
       muted: muted[source.id] === true,
+      mix: mixOf(layerMix[source.id]),
     });
   }
   // Stems SynthMate rendered without declaring their source (its drums, today): kept as audio.
@@ -199,6 +228,7 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       engine: ORPHAN_ENGINE[id] ?? 'unknown',
       declared: false,
       midi: null,
+      performedMidi: null,
       stem: await audio(path),
       frozen: null,
       surge: null,
@@ -206,18 +236,35 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       sound: { identity: null, label: null, stemSound: null },
       liveModes: [],
       muted: muted[id] === true,
+      mix: mixOf(layerMix[id]),
     });
   }
 
   const beatsPerBar = manifest.tempo.beatsPerBar;
+  const denominator = manifest.tempo.beatUnit ?? 4;
+  // Live counts quarter notes: a 6/8 bar is 3 of them, a 7/8 bar 3.5.
+  const quartersPerBar = (beatsPerBar * 4) / denominator;
+  warnings.push(...meterWarnings(midiMeta, manifest.tempo.bpm, beatsPerBar, denominator));
   const scenesBytes = await small('scenes/scenes.json');
-  const sections = scenesBytes ? sectionsOf(json(scenesBytes), beatsPerBar) : [];
-  const barOf = (beats: number) => Math.ceil(beats / beatsPerBar - 1e-6);
+  const sections = scenesBytes ? sectionsOf(json(scenesBytes), quartersPerBar) : [];
+  const barOf = (beats: number) => Math.ceil(beats / quartersPerBar - 1e-6);
+  const lastBeat = (layer: SmxLayer) =>
+    Math.max(layer.midi?.endBeats ?? 0, layer.performedMidi?.endBeats ?? 0);
   const lengthBars = Math.max(
     1,
     ...sections.map((section) => section.startBar - 1 + section.bars),
-    ...layers.map((layer) => (layer.midi ? barOf(layer.midi.endBeats) : 0)),
+    ...layers.map((layer) => barOf(lastBeat(layer))),
   );
+  warnings.push(...alignmentWarnings(layers, manifest.tempo.bpm));
+
+  const contract = [
+    ...(manifest.tempo.beatUnit !== undefined ? ['beatUnit'] : []),
+    ...(manifest.sources.some((source) => source.performedMidi) ? ['performedMidi'] : []),
+    ...(Object.keys(layerMix).length > 0 ? ['mix.layers'] : []),
+    ...(manifest.sources.some((source) => source.engine === 'drums' && source.midi)
+      ? ['drums MIDI']
+      : []),
+  ];
 
   return {
     fileName,
@@ -229,7 +276,11 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
     exportMode: manifest.mode ?? null,
     tempo: manifest.tempo.bpm,
     beatsPerBar,
-    denominator: 4,
+    denominator,
+    meterKind: denominator >= 8 && beatsPerBar % 3 === 0 && beatsPerBar > 3 ? 'compound' : 'simple',
+    stemsIncludeMix: mix?.success ? mix.data.stemsIncludeMix : true,
+    hasAutomation: usable.has('automation/lanes.json'),
+    contract,
     lengthBars,
     sections,
     layers,
@@ -279,16 +330,16 @@ function checkFiles(
 }
 
 /** Sections in bars, from the Línea's regions (ticks) and each section's length in bars. */
-function sectionsOf(data: unknown, beatsPerBar: number): SmxSection[] {
+function sectionsOf(data: unknown, quartersPerBar: number): SmxSection[] {
   const parsed = scenesFileSchema.safeParse(data);
   if (!parsed.success) return [];
   const { sections, regions } = parsed.data;
   const bars = new Map(sections.map((s) => [s.id, s.bars * (s.repeats || 1)]));
-  // Ticks per bar from a region whose section length is known; SynthMate counts 480 per beat.
+  // Ticks per bar from a region whose section length is known; else 480 ticks per quarter note.
   const sample = regions.find((r) => (bars.get(r.sectionId ?? '') ?? 0) > 0 && r.length > 0);
   const ticksPerBar = sample
     ? sample.length / (bars.get(sample.sectionId ?? '') ?? 1)
-    : 480 * beatsPerBar;
+    : 480 * quartersPerBar;
   return regions
     .map((region) => ({
       name: region.name,
@@ -311,6 +362,60 @@ function liveModesOf(project: unknown): Record<string, string[]> {
     if (Number(values.arpOn) > 0) modes.push('arpeggiator');
     if (Number(values.ghostOn) > 0) modes.push('ghost');
     if (modes.length > 0) out[layer] = modes;
+  }
+  return out;
+}
+
+interface MidiMeta {
+  path: string;
+  tempo: number | null;
+  timeSignature: { numerator: number; denominator: number } | null;
+}
+
+/** A layer's fader; JSON has no −∞, so a silent fader comes as gainDb null (Live's floor, −70 dB). */
+function mixOf(value: SmxLayerMix | undefined): SmxLayer['mix'] {
+  if (!value) return null;
+  const gainDb = value.gainDb === undefined ? null : (value.gainDb ?? -70);
+  return { gainDb, pan: value.pan ?? null, color: value.color ?? null };
+}
+
+/** The MIDI files carry their own tempo and meter: a disagreement would misalign the layers. */
+function meterWarnings(
+  meta: MidiMeta[],
+  bpm: number,
+  numerator: number,
+  denominator: number,
+): string[] {
+  const out: string[] = [];
+  for (const file of meta) {
+    if (file.tempo !== null && Math.abs(file.tempo - bpm) / bpm > 0.005) {
+      out.push(
+        `${file.path}: its tempo is ${file.tempo.toFixed(2)} BPM and the manifest says ${String(bpm)} (both count quarter notes)`,
+      );
+    }
+    const sig = file.timeSignature;
+    if (sig && (sig.numerator !== numerator || sig.denominator !== denominator)) {
+      out.push(
+        `${file.path}: its meter is ${String(sig.numerator)}/${String(sig.denominator)} and the manifest says ${String(numerator)}/${String(denominator)}`,
+      );
+    }
+  }
+  return out;
+}
+
+/** A MIDI that ends well after its stem means the two are not on the same timeline. */
+function alignmentWarnings(layers: SmxLayer[], bpm: number): string[] {
+  const out: string[] = [];
+  for (const layer of layers) {
+    if (!layer.stem) continue;
+    const stemBeats = (layer.stem.seconds * bpm) / 60;
+    for (const midi of [layer.midi, layer.performedMidi]) {
+      if (midi && midi.endBeats > stemBeats + 4) {
+        out.push(
+          `${midi.path}: ends at beat ${midi.endBeats.toFixed(1)}, after its stem (${stemBeats.toFixed(1)} beats)`,
+        );
+      }
+    }
   }
   return out;
 }

@@ -283,6 +283,8 @@ export interface PackageCandidate {
   modified: number;
 }
 
+export type MidiSource = 'performed' | 'written';
+
 export interface ImportLayerRow {
   id: string;
   label: string;
@@ -293,6 +295,11 @@ export interface ImportLayerRow {
   notes: string[];
   tracks: number;
   instrument: string | null;
+  midiSource: MidiSource | null;
+  midiSources: MidiSource[];
+  kept: string[];
+  approximate: string[];
+  lost: string[];
 }
 
 export interface ImportPlanFacts {
@@ -324,6 +331,7 @@ export interface SmxLayerSummary {
   engine: string;
   declared: boolean;
   midi: { path: string; notes: number; endBeats: number } | null;
+  performedMidi: { path: string; notes: number; endBeats: number } | null;
   stem: AudioSummary | null;
   frozen: AudioSummary | null;
   surge: { state: string | null; patch: string | null } | null;
@@ -331,6 +339,7 @@ export interface SmxLayerSummary {
   sound: { identity: string | null; label: string | null; stemSound: string | null };
   liveModes: string[];
   muted: boolean;
+  mix: { gainDb: number | null; pan: number | null; color: string | null } | null;
 }
 
 export interface SmxSummary {
@@ -343,6 +352,10 @@ export interface SmxSummary {
   tempo: number;
   beatsPerBar: number;
   denominator: number;
+  meterKind: 'simple' | 'compound';
+  stemsIncludeMix: boolean;
+  hasAutomation: boolean;
+  contract: string[];
   lengthBars: number;
   sections: { name: string; startBar: number; bars: number }[];
   layers: SmxLayerSummary[];

@@ -25,13 +25,19 @@
 | Híbrida | Surge con estado → MIDI; ritmo → MIDI si existe; el resto → audio | Mixta, indicada por capa |
 
 En cada capa puedes elegir **audio**, **MIDI**, **ambos** (MIDI silenciado como alternativa) u
-**omitir**. Nada se presenta como idéntico si no lo es: cada fila lleva su fidelidad (`exacta`,
+**omitir**. Si el paquete trae los dos MIDI (contrato 2.1), eliges también cuál: **tal como suena**
+(con arpegiador y Fantasma, por defecto) o **tal como se escribió**. StudioMate nunca añade un
+arpegiador: el elegido es todo lo que llega. Nada se presenta como idéntico si no lo es: cada fila lleva su fidelidad (`exacta`,
 `exacta tras un paso manual`, `aproximada`, `referencia`).
 
 ## Qué crea en Live
 
 - Tempo y compás si difieren.
-- Por capa: pista MIDI o de audio con nombre y color; clip en el **Arrangement** desde el compás 1.
+- Por capa: pista MIDI o de audio con nombre y color (el de SynthMate si lo trae); clip en el
+  **Arrangement** desde el compás 1.
+- Pistas MIDI: volumen y panorama del fader de SynthMate (si el paquete los trae en dB). Pistas de
+  audio: 0 dB y centradas, porque el stem ya lleva esa ganancia (no se aplica dos veces).
+- Compases simples y compuestos (6/8, 9/8, 12/8): el compás exacto; Live cuenta negras.
 - Audio **sin warp** para mantener la alineación exacta con los demás stems.
 - Mezcla de SynthMate como pista de referencia silenciada (opcional).
 - Un localizador por sección (si no existe ya).
@@ -53,8 +59,15 @@ arrastra *Surge XT* a la pista y abre el `.fxp` que está en la carpeta de impor
 («NN Capa (Surge XT).fxp»). Aun así, los efectos propios de SynthMate no viajan en el `.fxp`: el
 stem es la referencia exacta.
 
-## Pérdidas conocidas
+## Qué se conserva, qué se aproxima y qué no se transfiere
 
-- Arpegiador y «Fantasma» de SynthMate no están en el MIDI (se avisa por capa).
-- El ritmo no declarado solo llega como audio.
-- Volúmenes de SynthMate sin dB: no se aplican, solo se muestran.
+La inspección lo enumera por capa («Qué llega a Live»). En resumen:
+
+| | Se conserva | Aproximado | No se transfiere |
+| --- | --- | --- | --- |
+| Audio (stem) | Sonido, volumen, curvas, panorama, arpegiador y Fantasma (están en el audio), alineación | Congelado antiguo; sinte de SynthMate en lugar de Surge | Notas editables; Warp |
+| MIDI interpretado | Notas tal como suenan, alineación, fader inicial, color | Sonido (instrumento de Live; Surge XT exacto tras abrir el `.fxp`, sin los efectos de SynthMate) | Curvas de volumen y automatización |
+| MIDI escrito | Notas escritas, alineación, fader inicial, color | Sonido | Arpegiador, Fantasma, curvas |
+
+Paquetes anteriores al contrato 2.1: el ritmo sin declarar llega solo como audio y los volúmenes
+0–1 de SynthMate no se aplican.

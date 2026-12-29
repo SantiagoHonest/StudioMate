@@ -2037,7 +2037,7 @@ Traer una idea de SynthMate a Live. Caso profesional: De boceto a producción.
 - Alternativas: —
 - Reversibilidad: Deshacer de Live (⌘Z humano). Riesgo: low. Complejidad: L.
 - Dependencias: audio.import; arr.create_clips
-- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Probado con paquetes sintéticos y la lectura de un paquete real de SynthMate; la importación real en Live, pendiente. Surge XT: paso manual (cargar el plugin y abrir su .fxp).
+- Limitaciones: Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Probado con paquetes sintéticos y la lectura de un paquete real de SynthMate; la importación real en Live, pendiente. Surge XT: paso manual (cargar el plugin y abrir su .fxp). Contrato 2.1 (MIDI interpretado o escrito, fader en dB, panorama, color, compás compuesto, ritmo declarado) solo con paquetes sintéticos: SynthMate aún no lo exporta.
 - Prueba en Live real: necesaria
 - Evidencia (Verificación experimental): Simulador y tests unitarios (tests/unit); Script real contra Live falso (tests/live-bridge); packages/desktop-host/src/session.ts
 - Operaciones: `import_midi_clip`, `import_audio_clip`

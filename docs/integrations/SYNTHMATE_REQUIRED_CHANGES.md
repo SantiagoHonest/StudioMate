@@ -1,5 +1,9 @@
 # Cambios propuestos en SynthMate (para su equipo / agente)
 
+> **Estado 2026-12-29:** StudioMate ya lee todo lo de P1 y P2 salvo `postFx` (ver
+> [SYNTHMATE_CONTRACT](SYNTHMATE_CONTRACT.md), «Contrato 2.1»), probado con paquetes sintéticos.
+> Falta que SynthMate lo exporte; el formato exacto esperado está en cada apartado.
+
 Documento de coordinación. **StudioMate no ha modificado SynthMate.** Cada cambio es compatible
 hacia atrás si se respeta el punto 0. Prioridad: P1 (pérdida real hoy), P2 (mejor fidelidad),
 P3 (comodidad).
@@ -28,18 +32,28 @@ y escribir su MIDI (notas GM: 36 bombo, 38 caja, 42 charles…).
 en directo.
 
 **Cambio:** exportar además `midi/performed/<id>.mid` con la salida de `NoteProcessor` (offline,
-determinista con la semilla del proyecto) y declararlo en la fuente: `performedMidi`.
+determinista con la semilla del proyecto, la misma que el stem) y declararlo en la fuente:
+`"performedMidi": "midi/performed/<id>.mid"`. Es el mismo criterio que ya usa la toma
+(`midi/take-performed.mid` frente a `midi/take-source.mid`). `midi` sigue siendo lo escrito.
 
 **Criterio:** la capa con `arpOn` tiene un MIDI cuyas notas coinciden con el stem.
 
 ## P2 — Mezcla en unidades de Live
 
-`mix/mix.json`: añadir por fuente `gainDb` (además del 0–1 actual), `pan` (−1…1) y `color`
-(`#rrggbb`). StudioMate los aplicará con `set_track_volume`, `set_track_pan` y `set_track_color`.
+`mix/mix.json`: añadir `layers` (por id de fuente) con `gainDb` (dB del fader inicial; `null` si
+está en −∞), `pan` (−1…1) y `color` (`#rrggbb`), además del `volumes` 0–1 actual; y
+`stemsIncludeMix: true` (los stems ya llevan esa ganancia: así se evita aplicarla dos veces).
+
+```json
+{ "volumes": { "base": 0.7 }, "muted": {}, "solo": [],
+  "layers": { "base": { "gainDb": -6, "pan": -0.5, "color": "#3a7bd5" } },
+  "stemsIncludeMix": true }
+```
 
 ## P2 — Compás completo
 
-`manifest.tempo`: añadir `beatUnit` (2, 4, 8…). Hoy se asume /4.
+`manifest.tempo`: añadir `beatUnit` (1, 2, 4, 8 o 16) como denominador; `bpm` sigue contando negras
+y los ticks de `scenes.json` siguen siendo 480 por negra, también en 6/8.
 
 ## P2 — Efectos de SynthMate sobre capas Surge XT
 

@@ -33,6 +33,7 @@ const smxPath = z
 const importChoices = z.strictObject({
   mode: z.enum(['sound', 'editing', 'hybrid']),
   layers: z.record(z.string().max(40), z.enum(['audio', 'midi', 'both', 'skip'])).optional(),
+  midiSources: z.record(z.string().max(40), z.enum(['performed', 'written'])).optional(),
   locators: z.boolean().optional(),
   sectionScenes: z.boolean().optional(),
   mixReference: z.boolean().optional(),

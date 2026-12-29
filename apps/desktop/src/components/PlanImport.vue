@@ -21,6 +21,9 @@ const layers = computed(() =>
     <ul class="rows small">
       <li v-for="row in layers" :key="row.id">
         <strong>{{ row.label }}</strong> · {{ t(`import.rep_${row.representation}`) }} ·
+        <template v-if="row.midiSource && row.midiSources.length > 1">
+          {{ t(`import.midiSource_${row.midiSource}`) }} ·
+        </template>
         <span class="pill" :class="`fidelity-${row.fidelity}`">{{
           t(`import.fidelity_${row.fidelity}`)
         }}</span>

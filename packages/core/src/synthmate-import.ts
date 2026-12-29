@@ -8,17 +8,21 @@
  * optionally Session scenes with each MIDI part cut by section.
  */
 import type { LibraryMatch } from '@studiomate/contracts';
-import type { SmxInspection, SmxLayer } from '@studiomate/synthmate';
+import type { LayerMidi, SmxInspection, SmxLayer } from '@studiomate/synthmate';
 import type { PlanStepInput } from './plans.js';
 
 /** Fidelidad sonora, edición musical o híbrida (Prompt 07 §6). */
 export type ImportMode = 'sound' | 'editing' | 'hybrid';
 export type LayerRepresentation = 'audio' | 'midi' | 'both' | 'skip';
+/** Which MIDI goes to Live: as it sounds (arpeggiator and Fantasma applied) or as written. */
+export type MidiSource = 'performed' | 'written';
 
 export interface ImportChoices {
   mode: ImportMode;
   /** Per layer id; layers left out take the mode's default. */
   layers?: Record<string, LayerRepresentation> | undefined;
+  /** Per layer id; by default the performed MIDI when the package has it. */
+  midiSources?: Record<string, MidiSource> | undefined;
   /** Sections as locators in the Arrangement. */
   locators?: boolean | undefined;
   /** Sections as Session scenes with each MIDI part cut by section. */
@@ -58,6 +62,12 @@ export interface ImportLayerRow {
   notes: string[];
   tracks: number;
   instrument: string | null;
+  midiSource: MidiSource | null;
+  midiSources: MidiSource[];
+  /** What arrives as it is, what arrives approximated and what does not transfer. */
+  kept: string[];
+  approximate: string[];
+  lost: string[];
 }
 
 export interface ImportPlan {
@@ -88,10 +98,27 @@ const COLORS: Record<string, string> = {
   unknown: '#c8c8c8',
 };
 
+const hasNotes = (midi: LayerMidi | null): midi is LayerMidi =>
+  midi !== null && midi.notes.length > 0;
+
+/** The MIDI versions a layer has: performed first (it is what the stem sounds like). */
+export function midiSourceOptions(layer: SmxLayer): MidiSource[] {
+  const options: MidiSource[] = [];
+  if (hasNotes(layer.performedMidi)) options.push('performed');
+  if (hasNotes(layer.midi)) options.push('written');
+  return options;
+}
+
+export function chosenMidi(layer: SmxLayer, source: MidiSource | null): LayerMidi | null {
+  if (source === 'performed') return layer.performedMidi;
+  if (source === 'written') return layer.midi;
+  return null;
+}
+
 export function representationOptions(layer: SmxLayer): LayerRepresentation[] {
   const options: LayerRepresentation[] = [];
   if (layer.stem) options.push('audio');
-  if (layer.midi && layer.midi.notes.length > 0) options.push('midi');
+  if (midiSourceOptions(layer).length > 0) options.push('midi');
   if (options.length === 2) options.push('both');
   options.push('skip');
   return options;
@@ -112,51 +139,132 @@ export function defaultRepresentation(layer: SmxLayer, mode: ImportMode): LayerR
   return has('audio') ? 'audio' : 'midi';
 }
 
+interface LayerContext {
+  layer: SmxLayer;
+  representation: LayerRepresentation;
+  midiSource: MidiSource | null;
+  instrument: LibraryMatch | null;
+  inspection: SmxInspection;
+}
+
+const LIVE_MODE_NAMES: Record<string, string> = { arpeggiator: 'arpegiador', ghost: 'Fantasma' };
+const modeNames = (layer: SmxLayer) =>
+  layer.liveModes.map((mode) => LIVE_MODE_NAMES[mode] ?? mode).join(' y ');
+
+/** How faithful the layer arrives, what to know, and what is kept, approximated or lost. */
 function describeLayer(
-  layer: SmxLayer,
-  representation: LayerRepresentation,
-  instrument: LibraryMatch | null,
-): Pick<ImportLayerRow, 'fidelity' | 'notes'> {
+  context: LayerContext,
+): Pick<ImportLayerRow, 'fidelity' | 'notes' | 'kept' | 'approximate' | 'lost'> {
+  const { layer, representation } = context;
   const notes: string[] = [];
+  const kept: string[] = [];
+  const approximate: string[] = [];
+  const lost: string[] = [];
   if (!layer.declared)
     notes.push('SynthMate no declara esta capa en el paquete: solo llega su audio.');
-  if (representation === 'skip') return { fidelity: 'none', notes };
-  let audio: Fidelity = 'exact';
-  if (layer.sound.stemSound === 'frozen-stale') {
-    audio = 'reference';
-    notes.push('Su audio es un congelado de antes de los últimos cambios.');
-  } else if (layer.sound.stemSound === 'synthmate-instead') {
-    audio = 'approximate';
-    notes.push('Su audio suena con el sintetizador de SynthMate, no con Surge XT.');
+  if (representation === 'skip') {
+    lost.push('Toda la capa (queda en la carpeta de la importación)');
+    return { fidelity: 'none', notes, kept, approximate, lost };
   }
-  let midi: Fidelity = 'approximate';
+  const audio = describeAudio(context, notes, kept, approximate, lost);
+  const midi = describeMidi(context, notes, kept, approximate, lost);
+  if (layer.mix?.color) kept.push('Color');
+  if (representation === 'audio') {
+    lost.push('Notas editables (llega solo el audio)');
+    return { fidelity: audio, notes, kept, approximate, lost };
+  }
+  if (representation === 'midi') return { fidelity: midi, notes, kept, approximate, lost };
+  notes.push('La pista MIDI queda silenciada: suena el audio. Cambia cuál suena desde Live.');
+  return { fidelity: audio, notes, kept, approximate, lost };
+}
+
+function describeAudio(
+  { layer, representation, inspection }: LayerContext,
+  notes: string[],
+  kept: string[],
+  approximate: string[],
+  lost: string[],
+): Fidelity {
+  if (representation !== 'audio' && representation !== 'both') return 'none';
+  kept.push('Alineación: todas las capas desde el compás 1');
+  let fidelity: Fidelity = 'exact';
+  if (layer.sound.stemSound === 'frozen-stale') {
+    fidelity = 'reference';
+    notes.push('Su audio es un congelado de antes de los últimos cambios.');
+    approximate.push('Sonido: congelado anterior a los últimos cambios');
+  } else if (layer.sound.stemSound === 'synthmate-instead') {
+    fidelity = 'approximate';
+    notes.push('Su audio suena con el sintetizador de SynthMate, no con Surge XT.');
+    approximate.push('Sonido: el sinte de SynthMate en lugar de Surge XT');
+  } else {
+    kept.push('Sonido tal como suena en SynthMate (audio)');
+  }
+  if (inspection.stemsIncludeMix) {
+    kept.push('Volumen, curvas y panorama de SynthMate (ya están en el audio)');
+  }
+  if (layer.liveModes.length > 0) kept.push(`${modeNames(layer)} (ya suenan en el audio)`);
+  lost.push('Tempo flexible: el audio entra sin Warp');
+  return fidelity;
+}
+
+function describeMidi(
+  { layer, representation, midiSource, instrument, inspection }: LayerContext,
+  notes: string[],
+  kept: string[],
+  approximate: string[],
+  lost: string[],
+): Fidelity {
+  if (representation !== 'midi' && representation !== 'both') return 'none';
+  let fidelity: Fidelity = 'approximate';
+  if (representation === 'midi') kept.push('Alineación: todas las capas desde el compás 1');
+  if (midiSource === 'performed') {
+    kept.push('Notas tal como suenan (MIDI interpretado)');
+    if (layer.liveModes.length > 0) {
+      notes.push(
+        `Este MIDI ya incluye el ${modeNames(layer)}: no añadas otro en Live ni lo vuelvas a pasar por SynthMate, o se aplicaría dos veces.`,
+      );
+    }
+  } else {
+    kept.push('Notas tal como se escribieron');
+    if (layer.liveModes.length > 0) {
+      notes.push(`El MIDI es lo escrito: el ${modeNames(layer)} solo existe en SynthMate.`);
+      lost.push(`${modeNames(layer)}: no están en el MIDI escrito`);
+    }
+  }
   if (layer.engine === 'surge-xt' && layer.surge?.state) {
-    midi = 'exact-after-step';
+    fidelity = 'exact-after-step';
     notes.push(
       'Para el sonido exacto: carga Surge XT en la pista y abre su estado .fxp (paso manual).',
     );
+    approximate.push('Efectos de SynthMate después de Surge XT, si los usa: no viajan en el .fxp');
   } else if (layer.engine === 'drums') {
+    const name = instrument?.name;
     notes.push(
-      instrument
-        ? `Suena con ${instrument.name}, no con la batería de SynthMate.`
+      name
+        ? `Suena con ${name}, no con la batería de SynthMate.`
         : 'Necesita una batería de Live: no se encontró ninguna.',
     );
-  } else if (representation !== 'audio') {
+    approximate.push(
+      name ? `Sonido: ${name} (notas General MIDI)` : 'Sonido: falta una batería de Live',
+    );
+  } else {
     notes.push(
       layer.sfz
         ? 'El sinte de SynthMate no existe en Live: elige un instrumento (su SFZ queda en la carpeta, para sfizz).'
         : 'El sinte de SynthMate no existe en Live: elige un instrumento de Live.',
     );
+    approximate.push(
+      instrument ? `Sonido: ${instrument.name} de Live` : 'Sonido: falta un instrumento de Live',
+    );
   }
-  if (layer.liveModes.length > 0 && representation !== 'audio') {
-    midi = 'approximate';
-    const names = layer.liveModes.map((mode) => (mode === 'ghost' ? 'Fantasma' : 'arpegiador'));
-    notes.push(`El MIDI es lo escrito: el ${names.join(' y el ')} solo existe en SynthMate.`);
+  if (midiSource === 'written' && layer.liveModes.length > 0) fidelity = 'approximate';
+  if (layer.mix && (layer.mix.gainDb !== null || layer.mix.pan !== null)) {
+    kept.push('Volumen inicial y panorama del fader');
+  } else {
+    lost.push('Volumen y panorama: el paquete no los trae en dB');
   }
-  if (representation === 'audio') return { fidelity: audio, notes };
-  if (representation === 'midi') return { fidelity: midi, notes };
-  notes.push('La pista MIDI queda silenciada: suena el audio. Cambia cuál suena desde Live.');
-  return { fidelity: audio, notes };
+  if (inspection.hasAutomation) lost.push('Curvas de volumen y automatización de SynthMate');
+  return fidelity;
 }
 
 const beatsPerBarOf = (inspection: SmxInspection) =>
@@ -189,17 +297,22 @@ export function planImport(
     });
   }
 
-  const midiTracks: { layer: SmxLayer; stepId: string }[] = [];
+  const midiTracks: { layer: SmxLayer; stepId: string; midi: LayerMidi | null }[] = [];
   let tracksNeeded = 0;
   for (const [index, layer] of inspection.layers.entries()) {
     const options = representationOptions(layer);
     const wanted = choices.layers?.[layer.id];
     const representation =
       wanted && options.includes(wanted) ? wanted : defaultRepresentation(layer, choices.mode);
-    const instrument =
-      representation === 'midi' || representation === 'both'
-        ? (instruments[layer.id] ?? null)
-        : null;
+    const usesMidi = representation === 'midi' || representation === 'both';
+    const midiSources = midiSourceOptions(layer);
+    const wantedSource = choices.midiSources?.[layer.id];
+    const midiSource = usesMidi
+      ? wantedSource && midiSources.includes(wantedSource)
+        ? wantedSource
+        : (midiSources[0] ?? null)
+      : null;
+    const instrument = usesMidi ? (instruments[layer.id] ?? null) : null;
     const tracks = representation === 'both' ? 2 : representation === 'skip' ? 0 : 1;
     tracksNeeded += tracks;
     rows.push({
@@ -210,13 +323,16 @@ export function planImport(
       options,
       tracks,
       instrument: instrument?.name ?? null,
-      ...describeLayer(layer, representation, instrument),
+      midiSource,
+      midiSources,
+      ...describeLayer({ layer, representation, midiSource, instrument, inspection }),
     });
     const n = String(index + 1);
-    const color = COLORS[layer.engine] ?? '#c8c8c8';
-    if (representation === 'midi' || representation === 'both') {
+    const color = layer.mix?.color ?? COLORS[layer.engine] ?? '#c8c8c8';
+    if (usesMidi) {
       const id = `m${n}`;
-      midiTracks.push({ layer, stepId: id });
+      const midi = chosenMidi(layer, midiSource);
+      midiTracks.push({ layer, stepId: id, midi });
       steps.push({ id, operation: 'create_midi_track', args: { name: layer.label } });
       if (instrument) {
         steps.push({
@@ -230,7 +346,6 @@ export function planImport(
           },
         });
       }
-      const midi = layer.midi;
       if (midi) {
         steps.push({
           id: `${id}-clip`,
@@ -254,6 +369,8 @@ export function planImport(
         operation: 'set_track_color',
         args: { trackId: { $ref: `${id}.trackId` }, color },
       });
+      // MIDI carries no mix: the fader's gain and pan go on the track.
+      steps.push(...faderSteps(id, layer));
       if (representation === 'both' || layer.muted) {
         steps.push({
           id: `${id}-mute`,
@@ -295,6 +412,8 @@ export function planImport(
         operation: 'set_track_color',
         args: { trackId: { $ref: `${id}.trackId` }, color },
       });
+      // A stem already carries its gain and pan: applying them again would count them twice.
+      if (!inspection.stemsIncludeMix) steps.push(...faderSteps(id, layer));
       if (layer.muted) {
         steps.push({
           id: `${id}-mute`,
@@ -347,6 +466,11 @@ export function planImport(
     live.trackLimit === null ? null : Math.max(0, live.trackLimit - live.trackCount);
   const overLimit = tracksAvailable !== null && tracksNeeded > tracksAvailable;
   const strategies = overLimit ? strategiesFor(rows, tracksNeeded, tracksAvailable, live) : [];
+  if (inspection.meterKind === 'compound') {
+    notes.push(
+      `Compás compuesto ${String(inspection.beatsPerBar)}/${String(inspection.denominator)}: Live cuenta ${String(barBeats)} negras por compás y el tempo sigue en negras (${String(inspection.tempo)} BPM).`,
+    );
+  }
   if (rows.some((row) => row.representation === 'audio' || row.representation === 'both')) {
     notes.push(
       'El audio entra sin Warp, con su tempo original: si cambias el tempo en Live, activa Warp en esos clips.',
@@ -379,7 +503,7 @@ export function planImport(
 function addSectionScenes(
   inspection: SmxInspection,
   live: ImportLiveFacts,
-  midiTracks: { layer: SmxLayer; stepId: string }[],
+  midiTracks: { layer: SmxLayer; stepId: string; midi: LayerMidi | null }[],
   steps: PlanStepInput[],
   notes: string[],
 ) {
@@ -399,8 +523,8 @@ function addSectionScenes(
     steps.push({ id: sceneId, operation: 'create_scene', args: { name: section.name } });
     const from = (section.startBar - 1) * barBeats;
     const to = from + section.bars * barBeats;
-    for (const { layer, stepId } of midiTracks) {
-      const part = (layer.midi?.notes ?? [])
+    for (const { layer, stepId, midi } of midiTracks) {
+      const part = (midi?.notes ?? [])
         .filter((note) => note.start >= from - 1e-6 && note.start < to - 1e-6)
         .map((note) => ({
           pitch: note.pitch,
@@ -464,3 +588,20 @@ function strategiesFor(
 }
 
 const round = (value: number) => Math.round(value * 10_000) / 10_000;
+
+/** The layer's gain (dB, Live's −70…+6) and pan (−1…1 → −50…50) as track steps. */
+function faderSteps(id: string, layer: SmxLayer): PlanStepInput[] {
+  const steps: PlanStepInput[] = [];
+  if (!layer.mix) return steps;
+  const trackId = { $ref: `${id}.trackId` };
+  const { gainDb, pan } = layer.mix;
+  if (gainDb !== null) {
+    const db = round(Math.min(6, Math.max(-70, gainDb)));
+    steps.push({ id: `${id}-gain`, operation: 'set_track_volume', args: { trackId, db } });
+  }
+  const livePan = pan === null ? 0 : Math.round(Math.min(1, Math.max(-1, pan)) * 50);
+  if (livePan !== 0) {
+    steps.push({ id: `${id}-pan`, operation: 'set_track_pan', args: { trackId, pan: livePan } });
+  }
+  return steps;
+}
