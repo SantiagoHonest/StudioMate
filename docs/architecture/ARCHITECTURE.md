@@ -24,7 +24,9 @@ casos, StudioMate solo ejecuta operaciones tipadas y la misma política decide.
 | Paquete | Responsabilidad | Depende de |
 | --- | --- | --- |
 | `contracts` | Operaciones y esquemas, errores, `AbletonAdapter`, contratos futuros | zod |
-| `core` | Permisos, validación, idempotencia, cola, límites, timeouts, registro, opciones | contracts |
+| `music` | Teoría musical determinista (acordes ES/EN, tonalidades, grados, conducción de voces, ritmo, baterías, transformaciones, análisis), sin dependencias ni E/S | — |
+| `audio-analysis` | Prototipo M3: LUFS, true peak, bandas y correlación sobre búferes PCM; sin captura | — |
+| `core` | Permisos, validación, idempotencia, cola, límites, timeouts por categoría, registro, planes, flujos musicales (`workflow-*.ts`), diseño sonoro acotado (`sound-design.ts`) | contracts, music |
 | `simulator` | Adaptador en memoria con límites por edición y fallos inyectables | contracts |
 | `ableton` | Adaptador real (solo lectura), Remote Script en Python, instalador | contracts, zod |
 | `mcp-server` | Traduce operaciones a herramientas MCP por stdio | core, simulator, SDK |
@@ -32,9 +34,14 @@ casos, StudioMate solo ejecuta operaciones tipadas y la misma política decide.
 | `desktop-host` | Proceso de confianza: sesión, política y autorizaciones temporales, tarjetas de propuesta, planes, comprobación del resultado, emparejamiento, historial, servicio del script, socket para clientes MCP, proveedores de chat (un único `fetch` en `provider-http.ts`) | core, ableton, simulator, contracts |
 | `apps/desktop` | Interfaz Vue 3 + Pinia centrada en el chat; Tauri guarda las claves en el llavero y las inyecta en el proceso de confianza (nunca pasan por la interfaz) y recuerda la ventana | desktop-host (por stdio) |
 
-Aplazados hasta que haya una necesidad real: perfiles, catálogo de sonidos, workflows musicales
-propios (hoy basta el JSON de la CLI), integraciones y diagnóstico (lo cubren `get_studio_state` y
-los errores de arranque). Permisos y detección de capacidades viven dentro de `core` y del contrato
+Flujos musicales (Prompt 06): `contracts/src/workflow-catalog.ts` declara 15 flujos (objetivo,
+parámetros, operaciones que produce, precondiciones, verificación, fallo y alternativas) y
+`core/src/workflow-registry.ts` los ejecuta: leen Live, calculan las notas con `music` y devuelven
+un plan normal. El chat solo ofrece al modelo los flujos relevantes para la petición; los clientes
+MCP los ven como herramientas que proponen. El Remote Script 0.4 está dividido en `reader.py`,
+`live_state.py` (lecturas de directo), `writer.py`, `changes.py`, `changes_live.py` y `checks.py`,
+y su `hello` declara las lecturas y cambios que conoce: las operaciones de 0.4 no se ofrecen con
+un script anterior. Permisos y detección de capacidades viven dentro de `core` y del contrato
 del adaptador.
 
 ## Flujo de una escritura

@@ -25,6 +25,7 @@
     "@eslint/js": "10.0.1",
     "@modelcontextprotocol/client": "2.6.0",
     "@studiomate/ableton": "workspace:*",
+    "@studiomate/audio-analysis": "workspace:*",
     "@studiomate/contracts": "workspace:*",
     "@studiomate/core": "workspace:*",
     "@studiomate/desktop-host": "workspace:*",

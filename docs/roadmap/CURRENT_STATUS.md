@@ -1,9 +1,28 @@
-# Estado actual (2026-12-28, fase 04)
+# Estado actual (2026-12-28, fase 06)
 
 Qué hace cada operación y dónde está probada: [matriz de capacidades](CAPABILITY_MATRIX.md). Auditoría
 profesional, techo técnico de Ableton y hoja de ruta: [docs/professional](../professional/EXECUTIVE_SUMMARY.md).
 
-## Qué está probado y dónde
+## Fase 06 (autónoma, sin pruebas en Live)
+
+Todo lo de esta fase está probado **solo** en el simulador, contra Live falso (el script real
+sobre un Live simulado) o con clientes programáticos. Nada se ha instalado. La sesión única para
+verificarlo en Live está en [VALIDATION_SESSION.md](../testing/VALIDATION_SESSION.md).
+
+| Bloque | Hecho | Dónde está probado |
+| --- | --- | --- |
+| M0 tiempos por categoría | Timeouts por tipo de trabajo, «Live está cargando…» en la cabecera, sin colas detrás de una carga, reconciliación de pasos dudosos | Live falso con carga lenta; unitarias |
+| M0 emparejamiento persistente | Script 0.3.1: otro set en el mismo Live mantiene la confianza, anula las propuestas del set anterior; bloqueo, caducidad (12 h) y reinicio la terminan | Live falso |
+| M0 MCP | Flujos como herramientas MCP (solo proponen); Integraciones: estado de cada cliente (solo lectura de su archivo), prueba de conexión (lectura + propuesta), clientes recientes, comando `claude mcp add` | Unitarias, socket real |
+| Rendimiento | Modo directo (sondeo reducido, la IA espera si Live suena, hilos, descarga del modelo), `scripts/perf/measure.mjs`, protocolo A–G | Unitarias; medidas en Live pendientes |
+| M1 script 0.4 | Compás, cuantización de lanzamiento y grabación, metrónomo, marcadores, nombre de escena, parar pista, «Parar todo», monitorización, Capture MIDI, CPU de Live, medidores, routing; `hello` declara lecturas y cambios | Live falso y simulador |
+| M2 motor musical | Paquete `music` y 15 flujos: sesión, clip, progresión, ritmo, humanizar, variaciones, escena ligera, pista con instrumento, organizar, looping, directo, sonido, analizar, comparar, cadena | Simulador (E3–E11) |
+| M2.5 | Intenciones de sonido → cambios acotados (`shape_sound`), instantáneas de parámetros, diseño de adaptadores | Simulador |
+| M3 | Prototipo de LUFS/true peak/bandas/correlación con señales sintéticas; evaluación de process tap | Unitarias (sin captura) |
+| UI | Tarjetas musicales (acordes, ritmo, piano roll, cambios de sonido), «Parar todo», Integraciones, plurales | Pruebas de interfaz y capturas en `docs/design/screenshots/prompt06` |
+| IA local | `qwen3.5:9b` 7/9 casos en simulador (`scripts/eval/assistant-eval.mjs`) | Ollama real + simulador |
+
+## Qué está probado y dónde (hasta la fase 04)
 
 | Función | En Ableton real | En simulación / Live falso | Pendiente |
 | --- | --- | --- | --- |
@@ -72,7 +91,8 @@ instrumentos, autonomía para clientes externos y llamadas de pago sin autorizac
 
 ## Script instalado
 
-StudioMateProbe **0.3.0 con escritura**, instalado con autorización el 2026-12-28. La copia del
+StudioMateProbe **0.3.0 con escritura**, instalado con autorización el 2026-12-28. El script del
+repositorio es el **0.4.0** (incluye 0.3.1): sin instalar, a la espera de la sesión de validación. La copia del
 0.2.0 es `2026-12-28T01-49-13-743Z`. Cualquier actualización (por ejemplo, la 0.3.1 de
 [emparejamiento persistente](../security/PAIRING_RESEARCH.md)) necesita autorización expresa. Copias en
 `~/Library/Application Support/StudioMate/backups`; la 0.1.0 de solo lectura es
@@ -90,6 +110,9 @@ lectura», o `ableton install --read-only --confirm`, y reiniciar Live.
 1. Licencia y modelo de publicación.
 2. ¿Asumir 99 USD/año de Apple para firmar y notarizar?
 3. ¿Seguir en Live 12 o contemplar Live 13?
-4. Emparejamiento persistente: hay una propuesta segura (clave en la memoria del módulo, script
-   0.3.1) a la espera de tu decisión y de una prueba en Live. Ver
+4. Emparejamiento persistente: implementado en el script 0.3.1/0.4.0 (clave en la memoria del
+   módulo, 12 h como máximo); falta instalarlo y probarlo en Live. Ver
    [investigación](../security/PAIRING_RESEARCH.md).
+5. ¿Descargar un modelo local ligero (3–4 B, ~2–3 GB) para tocar en directo?
+6. Surge XT o un plugin analizador propio: ambos exigen una excepción a «nunca plugins externos».
+7. Prototipo de captura con process tap (permiso de macOS, con tu consentimiento).

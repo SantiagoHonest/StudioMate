@@ -1,0 +1,13 @@
+{
+  "name": "@studiomate/audio-analysis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "M3 prototype: loudness, true peak, bands and stereo correlation of PCM buffers. No dependencies, no I/O, no capture.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  }
+}

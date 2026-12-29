@@ -15,9 +15,14 @@
 | 04e | Proveedores de chat (Ollama, OpenAI, Anthropic, compatible) y llavero | Hecho; sin llamadas de pago |
 | 04f | Rediseño centrado en el chat, onboarding y modo compañero | Hecho; falta recorrer la ventana real |
 | 04g | Utilidades musicales deterministas en `core/music.ts`: nombres de nota, intervalos, compases y posiciones, validar, transponer, velocidad, cuantizar y humanizar con semilla | Hechas y probadas; el análisis armónico y el diseño de sonido quedan para MusicLens y SynthMate |
-| 06 | Firma, notarización e instalador distribuible | Pendiente (cuenta de desarrollador de Apple) |
-| 07 | Adaptadores SynthMate y MusicLens | Pendiente |
+| 06a | M0: tiempos por categoría, emparejamiento persistente (0.3.1), integraciones MCP | Hecho en simulación y Live falso; pendiente en Live |
+| 06b | Rendimiento: protocolo A–G, medición, modo directo | Herramientas hechas; medidas en Live pendientes |
+| 06c | M1: Remote Script 0.4 (directo, descubrimiento de capacidades) | Hecho contra Live falso; **sin instalar** |
+| 06d | M2: paquete `music` y 15 flujos musicales | Hecho en simulación (E3–E11) |
+| 06e | M2.5 diseño sonoro acotado; M3 prototipo de análisis | Simulación y señales sintéticas |
+| 06f | Sesión única de validación en Live | [Preparada](../testing/VALIDATION_SESSION.md) |
+| 07 | Firma, notarización e instalador distribuible | Pendiente (cuenta de desarrollador de Apple) |
+| 08 | Adaptadores SynthMate y MusicLens | Diseño ([M2.5](../professional/SOUND_DESIGN_M25.md)); pendiente |
 
-**Siguiente paso:** con autorización, instalar el script 0.3.0 sobre un set desechable y ejecutar
-desde el chat el plan del criterio de éxito (85 BPM, cuatro pistas, clips de ocho compases, piano
-armado) y el segundo caso (notas en un clip nuevo con un instrumento nativo).
+**Siguiente paso:** la [sesión única de validación](../testing/VALIDATION_SESSION.md): instalar el
+DMG y el script 0.4.0 (con autorización) sobre un set desechable y recorrer la lista.

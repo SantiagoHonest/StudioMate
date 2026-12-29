@@ -1,5 +1,5 @@
 // Samples CPU and memory of Live, StudioMate and Ollama, plus system memory pressure and swap,
-// for one phase of the performance protocol (A–G, docs/performance/PERFORMANCE_PROTOCOL.md).
+// for one phase of the performance protocol (A–G, docs/testing/PERFORMANCE_PROTOCOL.md).
 // Read-only: it runs ps, sysctl and memory_pressure; it changes nothing and sends nothing.
 // Usage: node scripts/perf/measure.mjs --phase A --seconds 60 [--out perf-results]
 //        [--live-meter]   also asks StudioMateProbe 0.4 for Live's own CPU meter

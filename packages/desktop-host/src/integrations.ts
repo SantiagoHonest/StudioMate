@@ -94,9 +94,7 @@ export interface LinkTestResult {
 }
 
 const codeOf = (error: unknown): string =>
-  typeof error === 'object' && error !== null && 'code' in error
-    ? String((error as { code: unknown }).code)
-    : 'INTERNAL';
+  typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'INTERNAL';
 
 /**
  * Talks to this app as an external client would: a read, then a proposal the person sees as a
@@ -130,7 +128,11 @@ export async function testExternalLink(directory: string): Promise<LinkTestResul
         // The tempo it already has: even if approved, the set stays as it is.
         steps: [{ id: 'tempo', operation: 'set_tempo', args: { tempo } }],
       })) as { planId?: string };
-      result.proposal = { ok: typeof plan.planId === 'string', planId: plan.planId ?? null, error: null };
+      result.proposal = {
+        ok: typeof plan.planId === 'string',
+        planId: plan.planId ?? null,
+        error: null,
+      };
     } catch (error) {
       result.proposal.error = codeOf(error);
     }

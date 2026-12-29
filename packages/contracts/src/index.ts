@@ -6,3 +6,4 @@ export * from './live.js';
 export * from './operations.js';
 export * from './workflows.js';
 export * from './workflow-catalog.js';
+export * from './sound-design.js';

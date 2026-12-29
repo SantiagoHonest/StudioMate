@@ -16,3 +16,4 @@ export {
   progressionNotes as voicedProgressionNotes,
   type WorkflowPlan,
 } from './workflow-music.js';
+export * from './sound-design.js';

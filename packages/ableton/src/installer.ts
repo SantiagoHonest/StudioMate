@@ -20,8 +20,8 @@ import { tokenPath } from './paths.js';
 export const SCRIPT_NAME = 'StudioMateProbe';
 const MANIFEST = '.studiomate-manifest.json';
 const WRITER = 'writer.py';
-/** Files installed only with --with-writes: authorization and the changes themselves. */
-const WRITE_FILES = [WRITER, 'changes.py'];
+/** Files installed only with --with-writes: authorization, the changes and their checks. */
+export const WRITE_FILES = [WRITER, 'changes.py', 'changes_live.py', 'checks.py'];
 
 /** Resolved lazily: a bundled app passes its own resource folder instead. */
 const defaultSource = (): string =>

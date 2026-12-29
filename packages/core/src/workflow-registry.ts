@@ -9,6 +9,7 @@ import { MusicError } from '@studiomate/music';
 import * as z from 'zod/v4';
 import { analyzeClip, compareClips, inspectSignalChain } from './workflow-inspect.js';
 import { prepareLoopingSession, preparePerformanceSession } from './workflow-live.js';
+import { shapeSound } from './sound-design.js';
 import {
   createClipVariations,
   createRhythmPattern,
@@ -40,6 +41,7 @@ const RUNNERS: Record<WorkflowName, Runner> = {
   organize_session: organizeSession,
   prepare_looping_session: prepareLoopingSession,
   prepare_performance_session: preparePerformanceSession,
+  shape_sound: shapeSound,
   analyze_clip: analyzeClip,
   compare_clips: compareClips,
   inspect_signal_chain: inspectSignalChain,

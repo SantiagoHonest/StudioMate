@@ -676,6 +676,9 @@
     "voice_highTom": "Tom agudo",
     "voice_crash": "Crash",
     "voice_ride": "Ride",
-    "voice_percussion": "Percusión"
+    "voice_percussion": "Percusión",
+    "sound": "Cambios de sonido",
+    "soundChange": "{device} › {parameter}: {from} → {to}",
+    "soundRestore": "Se guardan los valores anteriores de estos parámetros para poder volver atrás; el estado interno del dispositivo (samples, tablas de onda, modulaciones) no se guarda."
   }
 }

@@ -1,8 +1,8 @@
 // Builds StudioMate Desktop for this Mac: host binary, interface and Tauri bundle.
 // Then checks the bundle carries no personal path. Usage: node scripts/build-desktop.mjs
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,11 +45,11 @@ console.log(`OK: no personal paths in ${join(bundle, 'macos')}`);
 
 // Plain disk image with the app and a link to Applications. Built with hdiutil alone: the
 // styled image Tauri makes needs Finder automation permission, which StudioMate does not ask for.
-const staging = join(bundle, 'dmg-staging');
+// Staged outside the repository: hdiutil has failed with "resource busy" on a folder inside it.
+const staging = mkdtempSync(join(tmpdir(), 'studiomate-dmg-'));
 const image = join(bundle, 'StudioMate_0.1.0_aarch64.dmg');
-rmSync(staging, { recursive: true, force: true });
+rmSync(join(bundle, 'dmg-staging'), { recursive: true, force: true });
 rmSync(image, { force: true });
-mkdirSync(staging, { recursive: true });
 run('ditto', [join(bundle, 'macos/StudioMate.app'), join(staging, 'StudioMate.app')]);
 symlinkSync('/Applications', join(staging, 'Applications'));
 // An explicit size and file system: hdiutil's own estimate fails on some APFS volumes.

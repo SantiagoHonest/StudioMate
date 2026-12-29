@@ -5,6 +5,9 @@
       "path": "packages/music"
     },
     {
+      "path": "packages/audio-analysis"
+    },
+    {
       "path": "packages/contracts"
     },
     {

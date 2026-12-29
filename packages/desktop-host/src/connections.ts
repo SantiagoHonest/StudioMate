@@ -45,7 +45,10 @@ export function clientExamples() {
         snippet: JSON.stringify({ mcpServers: serverFor('Claude Code') }, null, 2),
         check: 'claude mcp list',
         // The same, added from a terminal instead of the file.
-        command: ['claude mcp add studiomate --', ...[claudeCode.command, ...claudeCode.args].map(shellQuote)].join(' '),
+        command: [
+          'claude mcp add studiomate --',
+          ...[claudeCode.command, ...claudeCode.args].map(shellQuote),
+        ].join(' '),
         verified: false,
       },
       {

@@ -16,6 +16,7 @@ import {
   signalChainWorkflowSchema,
   variationsWorkflowSchema,
 } from './workflows.js';
+import { soundWorkflowSchema } from './sound-design.js';
 
 /**
  * Every workflow declares what it is for and what it may do. A plan workflow only reads Live,
@@ -291,6 +292,40 @@ export const WORKFLOWS = {
       'marcadores',
       'locators',
       'markers',
+    ],
+  },
+  shape_sound: {
+    title: 'Shape a sound',
+    description:
+      'Turns a sound intent (brighter, darker, softer-attack, more-space, longer-tail, more-drive…) into at most 4 small parameter changes on the devices of one track, each within its range and moving at most 5/10/20 % of it (subtle/medium/clear). The card shows every value before and after; switches and unknown parameters are never touched.',
+    kind: 'plan',
+    input: soundWorkflowSchema,
+    produces: ['set_device_parameter'],
+    preconditions: [
+      'The track has native devices that expose a matching parameter',
+      'The parameter is not already at its limit',
+    ],
+    verification: PLAN_VERIFICATION,
+    failure: PLAN_FAILURE,
+    alternatives: ['get_device_parameters, then set_device_parameter one by one'],
+    keywords: [
+      'brillante',
+      'bright',
+      'oscuro',
+      'dark',
+      'ataque',
+      'attack',
+      'espacio',
+      'reverb',
+      'cola',
+      'tail',
+      'saturación',
+      'drive',
+      'sonido',
+      'sound',
+      'timbre',
+      'filtro',
+      'filter',
     ],
   },
   analyze_clip: {

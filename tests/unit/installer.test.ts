@@ -1,4 +1,13 @@
-import { appendFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -13,9 +22,17 @@ import {
   tokenPath,
   purgeState,
   uninstall,
+  WRITE_FILES,
   type InstallTarget,
 } from '@studiomate/ableton';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const SCRIPT_SOURCE = join(
+  import.meta.dirname,
+  '../../packages/ableton/remote-script/StudioMateProbe',
+);
+const scriptFiles = async (): Promise<string[]> =>
+  (await readdir(SCRIPT_SOURCE)).filter((file) => file.endsWith('.py')).sort();
 
 let root: string;
 let target: InstallTarget;
@@ -27,6 +44,34 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 describe('Remote Script installer', () => {
+  it('copies every script file, and the change files only with writes', async () => {
+    const all = await scriptFiles();
+    await install(target);
+    const readOnly = (await readdir(destinationOf(target))).filter((file) => file.endsWith('.py'));
+    expect(readOnly.sort()).toEqual(all.filter((file) => !WRITE_FILES.includes(file)));
+    expect(readOnly).toContain('live_state.py');
+
+    await install({ ...target, withWrites: true });
+    const withWrites = (await readdir(destinationOf(target))).filter((file) =>
+      file.endsWith('.py'),
+    );
+    expect(withWrites.sort()).toEqual(all);
+  });
+
+  it('bundles every script file in the desktop app', async () => {
+    const config = JSON.parse(
+      await readFile(
+        join(import.meta.dirname, '../../apps/desktop/src-tauri/tauri.conf.json'),
+        'utf8',
+      ),
+    ) as { bundle: { resources: Record<string, string> } };
+    const bundled = Object.values(config.bundle.resources)
+      .filter((path) => path.startsWith('remote-script/StudioMateProbe/'))
+      .map((path) => path.slice('remote-script/StudioMateProbe/'.length))
+      .sort();
+    expect(bundled).toEqual(await scriptFiles());
+  });
+
   it('installs read-only by default and adds writes only when asked', async () => {
     await install(target);
     expect(await readdir(destinationOf(target))).not.toContain('writer.py');

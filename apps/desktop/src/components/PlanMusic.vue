@@ -20,6 +20,7 @@ const keyAndBars = computed(() =>
 );
 
 const optional = (key: string, fallback: string) => (has(key) ? t(key) : fallback);
+const round = (value: number) => Math.round(value * 1000) / 1000;
 const voiceLabel = (voice: string) => optional(`music.voice_${voice}`, voice);
 const looperLabel = (type: string) => optional(`music.looper_${type}`, type);
 </script>
@@ -82,6 +83,13 @@ const looperLabel = (type: string) => optional(`music.looper_${type}`, type);
         {{ looper.name }} · {{ looperLabel(looper.type) }}
       </li>
     </ul>
+
+    <ul v-if="summary.soundChanges.length" class="small list" :aria-label="t('music.sound')">
+      <li v-for="(change, index) in summary.soundChanges" :key="index">
+        {{ t('music.soundChange', { ...change, from: round(change.from), to: round(change.to) }) }}
+      </li>
+    </ul>
+    <p v-if="summary.soundChanges.length" class="small muted">{{ t('music.soundRestore') }}</p>
 
     <p v-if="summary.keptInstrument" class="small muted">
       {{ t('music.keptInstrument', { name: summary.keptInstrument }) }}

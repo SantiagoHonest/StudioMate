@@ -39,6 +39,9 @@ export interface MusicSummary {
   keptInstrument: string | null;
   notes: string[];
   clips: ClipPreview[];
+  /** shape_sound: each parameter with its value before and after. */
+  soundChanges: { device: string; parameter: string; from: number; to: number }[];
+  restoreLimit: string | null;
 }
 
 const MAX_CLIPS = 3;
@@ -94,7 +97,7 @@ function rhythmRows(value: unknown): RhythmRow[] {
     char === 'X' ? 'accent' : char === 'x' ? 'hit' : char === 'o' ? 'ghost' : 'rest';
   return Object.entries(value)
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
-    .map(([voice, pattern]) => ({ voice, cells: [...pattern].map(cell) }));
+    .map(([voice, pattern]) => ({ voice, cells: Array.from(pattern, cell) }));
 }
 
 export function musicSummary(plan: Plan): MusicSummary {
@@ -103,6 +106,7 @@ export function musicSummary(plan: Plan): MusicSummary {
   const tracks = Array.isArray(facts.tracks) ? facts.tracks.filter(isRecord) : [];
   const markers = Array.isArray(facts.markers) ? facts.markers.filter(isRecord) : [];
   const loopers = Array.isArray(facts.loopers) ? facts.loopers.filter(isRecord) : [];
+  const changes = Array.isArray(facts.changes) ? facts.changes.filter(isRecord) : [];
   return {
     key: text(facts.key),
     bars: count(facts.bars),
@@ -128,6 +132,18 @@ export function musicSummary(plan: Plan): MusicSummary {
     keptInstrument: text(facts.keptInstrument),
     notes: strings(facts.notes),
     clips: clipPreviews(plan),
+    soundChanges: changes
+      .map((item) => ({
+        device: text(item.deviceName) ?? '',
+        parameter: text(item.parameterName) ?? '',
+        from: count(item.from),
+        to: count(item.to),
+      }))
+      .filter(
+        (item): item is { device: string; parameter: string; from: number; to: number } =>
+          item.from !== null && item.to !== null,
+      ),
+    restoreLimit: text(facts.restoreLimit),
   };
 }
 
@@ -140,7 +156,8 @@ export const hasMusic = (summary: MusicSummary): boolean =>
   summary.markers.length > 0 ||
   summary.loopers.length > 0 ||
   summary.notes.length > 0 ||
-  summary.clips.length > 0;
+  summary.clips.length > 0 ||
+  summary.soundChanges.length > 0;
 
 /** Pitch range drawn by the roll, with a minimum of one octave so few notes stay readable. */
 export function pitchRange(notes: RollNote[]): { low: number; high: number } {

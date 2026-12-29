@@ -54,7 +54,10 @@ describe('external client settings, read-only', () => {
 
   it('reports broken settings as unreadable and never repairs them', async () => {
     await mkdir(join(home, '.codex'));
-    await writeFile(join(home, '.codex', 'config.toml'), '[mcp_servers.studiomate]\ncommand = "x\n');
+    await writeFile(
+      join(home, '.codex', 'config.toml'),
+      '[mcp_servers.studiomate]\ncommand = "x\n',
+    );
     const claude = join(home, 'Library', 'Application Support', 'Claude');
     await mkdir(claude, { recursive: true });
     await writeFile(join(claude, 'claude_desktop_config.json'), '{ broken');
@@ -68,7 +71,10 @@ describe('external client settings, read-only', () => {
 describe('connection test (simulator)', () => {
   it('reads and proposes as an external client; the plan waits for the person', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'sm-it-'));
-    const session = new StudioSession({ directory, simulator: () => new SimulatedAbletonAdapter() });
+    const session = new StudioSession({
+      directory,
+      simulator: () => new SimulatedAbletonAdapter(),
+    });
     await session.connect('simulator');
     const server = new ExternalServer(session);
     await server.start();
