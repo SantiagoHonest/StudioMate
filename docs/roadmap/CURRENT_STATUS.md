@@ -21,8 +21,12 @@ validación única (A automática, B con aprobaciones agrupadas, C humana; ~25 m
 | IA local | `qwen3.5:4b` 11/11 (mediana 11 s, 4,4 GB) frente a `qwen3.5:9b` 9/11 (72 s, 8 GB), mismos 11 casos; recomendado 4b junto a Live | Ollama real + simulador ([AI_COMPATIBILITY](../research/AI_COMPATIBILITY.md)) |
 | Distribución | Versión visible en Diagnóstico, nombre del DMG desde la configuración, guía para otra persona productora y límites de la firma ad hoc | [DESKTOP_INSTALL](../distribution/DESKTOP_INSTALL.md) |
 
-DMG de prueba: `apps/desktop/src-tauri/target/release/bundle/StudioMate_0.9.0_aarch64.dmg`
-(2026-12-29 08:50, 40,6 MB, sha256 `44c5c30e7d10f6f4…`, firma ad hoc, incluye el script 0.5.0).
+**Compilación RC1 cerrada** (2026-12-29 09:51):
+`apps/desktop/src-tauri/target/release/bundle/StudioMate_0.9.0_aarch64.dmg`, 40 563 200 bytes,
+SHA-256 `5283ba510b7d1dadb7315d4b70e06f5479c39d6d7e002cd8ef1ba1036daf8bad`. Firma ad hoc completa (de dentro hacia fuera, recursos sellados, `Info.plist`
+vinculado), verificada con `codesign --verify --deep --strict` antes y dentro del DMG; incluye el
+script 0.5.0. La compilación anterior (sha256 `44c5c30e…`, solo con la firma del enlazador) queda
+en `bundle/previous/`.
 `verify`: 251 + 14 pruebas en verde. Una prueba del puente con Live falso
 («fails clearly without Live…») falló una vez por tiempos bajo carga y pasó en las tres
 ejecuciones siguientes: es inestable, no es un error de esta fase.

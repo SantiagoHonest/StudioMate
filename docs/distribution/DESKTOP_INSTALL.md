@@ -21,12 +21,36 @@ Guía para la otra persona productora que usará StudioMate en su Mac.
 
 - La app está firmada **ad hoc** (sin Developer ID): macOS no conoce al autor y la bloquea la
   primera vez. Se abre con «Abrir igualmente» (abajo); no hay que desactivar Gatekeeper.
+  `spctl --assess` la rechaza: es lo esperado sin Developer ID.
+- Desde RC1 la firma es **completa**: el proceso de confianza (`studiomate-host`) y luego la app,
+  con todos los recursos sellados e `Info.plist` vinculado. Si alguien altera un archivo de la app
+  (por ejemplo el Remote Script incluido), la firma deja de ser válida.
 - Cada compilación nueva es, para macOS, una app distinta: el permiso se pide de nuevo y el
   llavero puede volver a preguntar por las claves de IA.
 - Compartida por AirDrop, mensajería o descarga, el archivo lleva la marca de cuarentena: el mismo
-  procedimiento la resuelve. Si macOS dice que «está dañada», es la cuarentena sobre una firma ad
-  hoc: vuelve a copiarla desde el DMG en lugar de descomprimir otras copias.
+  procedimiento la resuelve. Si macOS dice que «está dañada», copia de nuevo la app desde el DMG
+  original y comprueba el SHA-256 del DMG (`shasum -a 256 StudioMate_0.9.0_aarch64.dmg`).
 - Comparte el DMG solo en privado; StudioMate no se publica ni se distribuye automáticamente.
+
+### Cómo se firma (para quien compile)
+
+`node scripts/build-desktop.mjs` firma y verifica en cada compilación (`scripts/macos-sign.mjs`):
+
+1. Guarda la compilación anterior de la misma versión en `bundle/previous/`.
+2. Firma de dentro hacia fuera, sin `--deep` al firmar (recomendación de Apple):
+   `Contents/MacOS/studiomate-host` (identificador `lab.sensorium.studiomate.host`) y después
+   `StudioMate.app`.
+3. Verifica con `codesign --verify --deep --strict` y comprueba que todos los archivos del paquete
+   están en el sello.
+4. Crea el DMG, lo monta en solo lectura (sin Finder), verifica la app que contiene y la compara
+   byte a byte con la firmada; luego desmonta solo ese montaje.
+5. Imprime el SHA-256 del DMG.
+
+**Developer ID (futuro, sin contratar):** con `STUDIOMATE_SIGN_IDENTITY="Developer ID Application:
+…"` los mismos pasos añaden *hardened runtime*, sello de tiempo y los entitlements de
+`apps/desktop/src-tauri/entitlements/host.plist` (JIT de V8 para el proceso Node; nada más). La
+notarización (`notarytool` y `stapler`) sería un paso posterior. Sin probar: requiere la cuenta de
+desarrollador de Apple.
 
 ## Requisitos
 

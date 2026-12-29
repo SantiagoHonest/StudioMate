@@ -29,7 +29,7 @@ sección «Después» de [CURRENT_STATUS](../roadmap/CURRENT_STATUS.md), el paqu
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| B0.1 | Salir de StudioMate Desktop e instalar `StudioMate_0.9.0_aarch64.dmg` (sha256 `44c5c30e…`); antes, expulsa en Finder los 8 volúmenes «StudioMate…» antiguos | La app abre; Ajustes › Diagnóstico muestra la versión | |
+| B0.1 | Salir de StudioMate Desktop e instalar `StudioMate_0.9.0_aarch64.dmg` (SHA-256 `5283ba510b7d1dadb7315d4b70e06f5479c39d6d7e002cd8ef1ba1036daf8bad`; compruébalo con `shasum -a 256`); antes, expulsa en Finder los 8 volúmenes «StudioMate…» antiguos | La app abre; Ajustes › Diagnóstico muestra la versión | |
 | B0.2 | Ajustes › Ableton Live › «Actualizar» a **0.5.0 con escritura** | Copia de seguridad del script anterior; pide reiniciar Live | |
 | B0.3 | Reiniciar Live (tú), abrir el set desechable y emparejar | Cabecera «Ableton · emparejado»; Diagnóstico: script 0.5.0 | |
 
