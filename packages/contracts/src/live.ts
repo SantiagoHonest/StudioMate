@@ -294,6 +294,18 @@ export interface TrackRouting {
   arm: boolean | null;
 }
 
+/** A clip in the Arrangement: where it sits on the song timeline, in beats. */
+export interface ArrangementClip {
+  name: string;
+  startBeats: number;
+  endBeats: number;
+  isAudio: boolean;
+  /** MIDI clips only. */
+  noteCount: number | null;
+  /** Audio clips only: whether Live stretches it to the tempo. */
+  warping: boolean | null;
+}
+
 export interface AbletonAdapter {
   readonly info: AdapterInfo;
   /**
@@ -333,6 +345,8 @@ export interface AbletonAdapter {
   getSessionSettings?(signal: AbortSignal): Promise<SessionSettings>;
   getPerformanceReading?(signal: AbortSignal): Promise<PerformanceReading>;
   getTrackRouting?(trackId: string, signal: AbortSignal): Promise<TrackRouting>;
+  /** Remote Script 0.5: the clips of one track in the Arrangement, in beats. */
+  getArrangementClips?(trackId: string, signal: AbortSignal): Promise<ArrangementClip[]>;
   /** Applies one checked change as one undo step. Throws StudioMateError when Live refuses. */
   applyChange(change: ChangeRequest, signal: AbortSignal, requestId: string): Promise<ChangeResult>;
   createMidiTrack(

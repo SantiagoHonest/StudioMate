@@ -17,6 +17,9 @@ export const LIMITS = {
   clipLengthBeats: 1024,
   clipLengthBars: 64,
   notesPerChange: 256,
+  /** An imported clip carries its whole part at once: it is created with its notes. */
+  notesPerImport: 8192,
+  importLengthBars: 1024,
   trackPageSize: 50,
   /** Tempo range documented by the Live Object Model. */
   tempo: { min: 20, max: 999 },
@@ -52,6 +55,18 @@ const note = z.strictObject({
   duration: z.number().positive().max(1024).describe('Beats'),
   velocity: z.int().min(1).max(127).default(100),
 });
+
+/** An imported note: the same as `note`, as numbers only (the importer converts them). */
+const importedNote = z.strictObject({
+  pitch: z.int().min(0).max(127),
+  start: z.number().min(0),
+  duration: z.number().positive().max(4096),
+  velocity: z.int().min(1).max(127),
+});
+
+/** One import's folder name and a file in it: never a path. */
+export const IMPORT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
+export const IMPORT_FILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,119}\.(wav|aif|aiff|flac)$/;
 
 const browserPath = z
   .array(z.int().min(0))
@@ -479,6 +494,12 @@ export const OPERATIONS = {
     z.strictObject({ trackId }),
     'tracks',
   ),
+  get_arrangement_clips: read(
+    'Get arrangement clips',
+    'The clips of one track in the Arrangement: name, start and end in bars. Needs Remote Script 0.5.',
+    z.strictObject({ trackId }),
+    'tracks',
+  ),
   set_time_signature: {
     effect: 'modify',
     category: 'transport',
@@ -561,9 +582,48 @@ export const OPERATIONS = {
       "Turns what was just played on armed MIDI tracks into a new Session clip (Live's Capture MIDI). Refused while an armed track plays a clip. Needs Remote Script 0.4.",
     input: z.strictObject({ requestId }),
   },
+
+  // --- Importing (Remote Script 0.5; only StudioMate Desktop's importer proposes these) ---
+  import_midi_clip: {
+    effect: 'create',
+    category: 'clips',
+    title: 'Import a MIDI part into the Arrangement',
+    description:
+      'Creates a MIDI clip with its notes on a MIDI track in the Arrangement, where that track has no clip yet. Used by «Importar desde SynthMate».',
+    input: z.strictObject({
+      requestId,
+      trackId,
+      startBar: z.int().min(1).max(9999),
+      lengthBars: z.int().min(1).max(LIMITS.importLengthBars),
+      notes: z.array(importedNote).max(LIMITS.notesPerImport),
+      name: name.optional(),
+    }),
+  },
+  import_audio_clip: {
+    effect: 'create',
+    category: 'clips',
+    title: 'Import an audio file into the Arrangement',
+    description:
+      'Places an audio file of a StudioMate import folder on an audio track in the Arrangement, unwarped (it keeps its own timing), where that track has no clip yet.',
+    input: z.strictObject({
+      requestId,
+      trackId,
+      importId: z.string().regex(IMPORT_ID_PATTERN),
+      file: z.string().regex(IMPORT_FILE_PATTERN),
+      startBar: z.int().min(1).max(9999),
+      lengthBeats: z.number().positive().max(LIMITS.importLengthBars * 16),
+      name: name.optional(),
+    }),
+  },
 } as const satisfies Record<string, OperationDefinition>;
 
 export type OperationName = keyof typeof OPERATIONS;
+
+/**
+ * Operations only StudioMate Desktop's own features propose (the SynthMate importer): they are
+ * not MCP tools, the assistant never gets them and an external plan with them is refused.
+ */
+export const APP_ONLY_OPERATIONS: readonly OperationName[] = ['import_midi_clip', 'import_audio_clip'];
 
 /**
  * How long Live may take, by kind of work. A query answers at once; loading an instrument or a
@@ -593,6 +653,8 @@ const TIMING_OF: Partial<Record<OperationName, Timing>> = {
   set_time_signature: 'structure',
   add_locator: 'structure',
   capture_midi: 'structure',
+  import_midi_clip: 'structure',
+  import_audio_clip: 'device-create',
 };
 
 /** The timing class of one request; presets and kits load samples, so they wait longest. */
@@ -626,12 +688,23 @@ export const SCRIPT_04_OPERATIONS: readonly OperationName[] = [
   'capture_midi',
 ];
 
+/** Operations that need Remote Script 0.5, by the change each one sends. */
+export const SCRIPT_05_OPERATIONS: Partial<Record<OperationName, string>> = {
+  // Script 0.5 reports its reads with its changes: the import marks both.
+  get_arrangement_clips: 'import_midi_clip',
+  import_midi_clip: 'import_midi_clip',
+  import_audio_clip: 'import_audio_clip',
+};
+
 /**
  * Whether an operation can run with the connected adapter: `changes` is what it reported in
  * its capabilities (`null` means a Remote Script older than 0.4).
  */
-export const isOperationAvailable = (
+export function isOperationAvailable(
   operation: OperationName,
   changes: readonly string[] | null | undefined,
-): boolean =>
-  !SCRIPT_04_OPERATIONS.includes(operation) || (changes !== null && changes !== undefined);
+): boolean {
+  const needs05 = SCRIPT_05_OPERATIONS[operation];
+  if (needs05 !== undefined) return changes?.includes(needs05) ?? false;
+  return !SCRIPT_04_OPERATIONS.includes(operation) || (changes !== null && changes !== undefined);
+}

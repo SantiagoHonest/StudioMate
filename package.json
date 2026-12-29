@@ -26,6 +26,7 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@studiomate/ableton": "workspace:*",
     "@studiomate/audio-analysis": "workspace:*",
+    "@studiomate/synthmate": "workspace:*",
     "@studiomate/contracts": "workspace:*",
     "@studiomate/core": "workspace:*",
     "@studiomate/desktop-host": "workspace:*",

@@ -88,7 +88,27 @@ export type ChangeRequest =
   | { kind: 'stop_track_clips'; trackId: string }
   | { kind: 'stop_all' }
   | { kind: 'set_track_monitoring'; trackId: string; monitoring: MonitoringState }
-  | { kind: 'capture_midi' };
+  | { kind: 'capture_midi' }
+  // --- Remote Script 0.5: importing into the Arrangement (StudioMate Desktop only) ---
+  | {
+      kind: 'import_midi_clip';
+      trackId: string;
+      startBeats: number;
+      lengthBeats: number;
+      notes: MidiNote[];
+      name?: string | undefined;
+    }
+  | {
+      kind: 'import_audio_clip';
+      trackId: string;
+      /** Folder of one import under StudioMate's imports folder, and a file in it. */
+      importId: string;
+      file: string;
+      startBeats: number;
+      /** Expected length, to refuse a place where the track already has a clip. */
+      lengthBeats: number;
+      name?: string | undefined;
+    };
 
 /** Change kinds that need Remote Script 0.4: older scripts answer them as unknown. */
 export const SCRIPT_04_CHANGES = [
@@ -101,6 +121,12 @@ export const SCRIPT_04_CHANGES = [
   'stop_all',
   'set_track_monitoring',
   'capture_midi',
+] as const satisfies readonly ChangeRequest['kind'][];
+
+/** Change kinds that need Remote Script 0.5. */
+export const SCRIPT_05_CHANGES = [
+  'import_midi_clip',
+  'import_audio_clip',
 ] as const satisfies readonly ChangeRequest['kind'][];
 
 export type ChangeKind = ChangeRequest['kind'];

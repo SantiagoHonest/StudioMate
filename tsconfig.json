@@ -8,6 +8,9 @@
       "path": "packages/audio-analysis"
     },
     {
+      "path": "packages/synthmate"
+    },
+    {
       "path": "packages/contracts"
     },
     {

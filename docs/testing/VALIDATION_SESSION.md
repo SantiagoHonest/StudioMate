@@ -20,7 +20,8 @@ Claude Code.
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| 1.1 | Instalar `StudioMate_0.1.0_aarch64.dmg` (última compilación) | La app abre; la cabecera muestra Live | |
+| 1.0 | Expulsar en Finder los volúmenes «StudioMate…» montados de compilaciones anteriores (hay 7) y salir de StudioMate Desktop; Claude Desktop y Claude Code mantienen procesos `studiomate-host --mcp` abiertos: reinícialos después de instalar | Ningún volumen StudioMate montado | |
+| 1.1 | Instalar `apps/desktop/src-tauri/target/release/bundle/StudioMate_0.1.0_aarch64.dmg` (2026-12-28 19:14, 45 MB, sha256 `bd10dd59f5bc74b2…`, firma ad hoc) | La app abre; la cabecera muestra Live | |
 | 1.2 | Ajustes › Ableton Live › «Actualizar» el script a **0.4.0 con escritura** | Se crea una copia del 0.3.0 en `backups`; pide reiniciar Live | |
 | 1.3 | Reiniciar Live (tú) y emparejar con el código de la barra de estado | Cabecera «Ableton · emparejado» | |
 | 1.4 | Ajustes › Diagnóstico: versión del script | 0.4.0 | |
