@@ -24,11 +24,13 @@ export const PREVIEW_STATES = [
   'conversation',
   'pending',
   'plan',
+  'music-plan',
   'set-changed',
   'approved',
   'conflict',
   'settings',
   'permissions',
+  'integrations',
   'compact',
 ] as const;
 export type PreviewState = (typeof PREVIEW_STATES)[number];
@@ -316,6 +318,60 @@ export function createPreviewHost(state: PreviewState): HostTransport {
     return plan;
   }
 
+  /** A plan as prepare_chord_progression builds it, with its facts (invented for the preview). */
+  function progressionPlan(): Plan {
+    const chords: [string, number[]][] = [
+      ['Dm7', [50, 60, 65, 69]],
+      ['Gm7', [43, 58, 62, 65]],
+      ['C7', [48, 58, 64, 67]],
+      ['Fmaj7', [41, 57, 64, 69]],
+    ];
+    const notes = chords.flatMap(([, pitches], index) =>
+      pitches.map((pitch) => ({ pitch, start: index * 4, duration: 4, velocity: 90 })),
+    );
+    const step = (id: string, operation: string, args: Record<string, unknown>) => ({
+      id,
+      operation,
+      args,
+      dependsOn: [],
+      excluded: false,
+      rule: 'ask' as const,
+      preview: [],
+      issues: [],
+      status: 'pending' as const,
+    });
+    const plan = {
+      id: `plan-${++counter}`,
+      goal: 'Progresión en Re menor: Dm7 Gm7 C7 Fmaj7 en Keys',
+      createdAt: Date.now(),
+      origin: 'assistant',
+      fingerprint: 'preview',
+      status: 'draft',
+      failureStrategy: 'stop',
+      resources: { newTracks: 1, newScenes: 0, newClips: 1, trackLimit: 8 },
+      ready: true,
+      blocker: null,
+      steps: [
+        step('track', 'create_midi_track', { name: 'Keys' }),
+        step('clip', 'create_empty_midi_clip', { trackId: 'new', slotIndex: 0, lengthBars: 4 }),
+        step('notes', 'add_notes_to_clip', { trackId: 'new', slotIndex: 0, notes }),
+      ],
+      facts: {
+        key: 'Re menor',
+        bars: 4,
+        chords: chords.map(([name]) => name),
+        patterns: {
+          kick: 'x...x...x...x...',
+          clap: '....x.......x...',
+          closedHat: 'x.x.x.x.x.x.x.x.',
+        },
+        variationBars: [8],
+      },
+    } as Plan;
+    plans.unshift(plan);
+    return plan;
+  }
+
   function reply(text: string): AssistantTurn {
     const lower = text.toLowerCase();
     const turn: AssistantTurn = {
@@ -326,6 +382,11 @@ export function createPreviewHost(state: PreviewState): HostTransport {
       plans: [],
       cancelled: false,
     };
+    if (lower.includes('progresi') || lower.includes('acorde')) {
+      turn.plans.push(progressionPlan().id);
+      turn.reply = 'Te propongo esta progresión (vista previa, datos inventados).';
+      return turn;
+    }
     if (lower.includes('sesión') || lower.includes('bpm')) {
       turn.plans.push(sessionPlan().id);
       turn.activity = [
@@ -508,9 +569,28 @@ export function createPreviewHost(state: PreviewState): HostTransport {
         {
           id: 'claude-code',
           name: 'Claude Code',
-          file: '.mcp.json',
+          file: '.mcp.json (en la carpeta del proyecto)',
           snippet: '{\n  "mcpServers": {}\n}',
           check: 'claude mcp list',
+          command:
+            "claude mcp add studiomate -- /Applications/StudioMate.app/Contents/MacOS/studiomate-host --mcp --adapter desktop --client 'Claude Code'",
+          verified: false,
+        },
+        {
+          id: 'claude-desktop',
+          name: 'Claude Desktop',
+          file: '~/Library/Application Support/Claude/claude_desktop_config.json',
+          snippet: '{\n  "mcpServers": {}\n}',
+          check: 'Reinicia Claude Desktop y busca «studiomate» en las herramientas',
+          verified: false,
+        },
+        {
+          id: 'codex',
+          name: 'Codex',
+          file: '~/.codex/config.toml',
+          snippet: '[mcp_servers.studiomate]',
+          check: 'codex mcp list',
+          verified: false,
         },
       ],
       access: 'read-only',
@@ -534,6 +614,18 @@ export function createPreviewHost(state: PreviewState): HostTransport {
       return performance;
     },
     localModelUnload: () => null,
+    integrationsStatus: () => ({
+      configs: [
+        { id: 'claude-desktop', state: 'outdated' },
+        { id: 'codex', state: 'not-found' },
+      ],
+      clients: [{ client: 'Claude Desktop', lastAt: Date.now() - 120_000, kind: 'workflow' }],
+    }),
+    integrationTest: () => ({
+      read: { ok: true, simulated: false, error: null },
+      proposal: { ok: true, planId: sessionPlan().id, error: null },
+      milliseconds: 140,
+    }),
   };
 
   return {
@@ -577,4 +669,5 @@ export const PREVIEW_SCRIPTS: Partial<Record<PreviewState, string[]>> = {
     'Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI llamadas Piano, Bajo, Pulso y Atmósfera. Crea clips vacíos de ocho compases, prepara el piano para tocar y conserva el material existente.',
   ],
   compact: ['Crea un clip de 4 compases en la escena 2 de Keys.'],
+  'music-plan': ['Crea una pista Keys con una progresión en Re menor con séptimas.'],
 };

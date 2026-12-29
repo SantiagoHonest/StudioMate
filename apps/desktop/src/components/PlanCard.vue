@@ -17,6 +17,7 @@ import { usePermissionsStore } from '../stores/permissions';
 import { useStudioStore } from '../stores/studio';
 import { useUiStore, type SettingsSection } from '../stores/ui';
 import type { PlanStep } from '../types';
+import PlanMusic from './PlanMusic.vue';
 import StepEditor from './StepEditor.vue';
 
 /**
@@ -88,9 +89,11 @@ const resources = computed(() => {
   const value = plan.value?.resources;
   if (!value) return '';
   const parts: string[] = [];
-  if (value.newTracks) parts.push(t('plan.newTracks', { n: value.newTracks }));
-  if (value.newClips) parts.push(t('plan.newClips', { n: value.newClips }));
-  if (value.newScenes) parts.push(t('plan.newScenes', { n: value.newScenes }));
+  // Singular and plural are separate texts: "1 pista nueva", "4 pistas nuevas".
+  const counted = (n: number, one: string, many: string) => (n === 1 ? t(one) : t(many, { n }));
+  if (value.newTracks) parts.push(counted(value.newTracks, 'plan.newTrack', 'plan.newTracks'));
+  if (value.newClips) parts.push(counted(value.newClips, 'plan.newClip', 'plan.newClips'));
+  if (value.newScenes) parts.push(counted(value.newScenes, 'plan.newScene', 'plan.newScenes'));
   if (value.trackLimit !== null) parts.push(t('plan.trackLimit', { n: value.trackLimit }));
   return parts.join(' · ');
 });
@@ -175,6 +178,8 @@ async function resume(): Promise<void> {
       {{ t('plan.stepsCount', { n: included.length })
       }}<template v-if="resources"> · {{ resources }}</template>
     </p>
+
+    <PlanMusic :plan="plan" />
 
     <ol class="steps">
       <li

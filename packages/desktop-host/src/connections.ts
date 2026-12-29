@@ -27,10 +27,14 @@ const serverFor = (client: string) => {
 };
 
 const toml = (value: string): string => JSON.stringify(value);
+/** Single quotes for a POSIX shell; paths with spaces (Application Support) stay one word. */
+const shellQuote = (value: string): string =>
+  /^[\w./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 
 /** Examples to copy. StudioMate never edits another application's configuration. */
 export function clientExamples() {
   const codex = mcpLaunch('desktop', 'Codex');
+  const claudeCode = mcpLaunch('desktop', 'Claude Code');
   return {
     launch: mcpLaunch('desktop'),
     clients: [
@@ -40,6 +44,8 @@ export function clientExamples() {
         file: '.mcp.json (en la carpeta del proyecto)',
         snippet: JSON.stringify({ mcpServers: serverFor('Claude Code') }, null, 2),
         check: 'claude mcp list',
+        // The same, added from a terminal instead of the file.
+        command: ['claude mcp add studiomate --', ...[claudeCode.command, ...claudeCode.args].map(shellQuote)].join(' '),
         verified: false,
       },
       {

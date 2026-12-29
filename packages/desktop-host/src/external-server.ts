@@ -102,6 +102,7 @@ export class ExternalServer {
 
   private async run(request: LinkRequest): Promise<unknown> {
     const client = request.client.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40) || 'MCP';
+    this.session.noteExternalClient(client, request.kind);
     switch (request.kind) {
       case 'operation':
         return this.session.execute(request.operation, request.args, 'external', client);

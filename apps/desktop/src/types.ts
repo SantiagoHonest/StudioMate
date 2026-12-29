@@ -177,6 +177,8 @@ export interface Plan {
   blocker: PlanBlocker | null;
   review?: PlanReview;
   resumedFrom?: { planId: string; confirmed: string[]; repeated: string[] };
+  /** What the workflow computed (chords, patterns…): descriptive only, not approved as such. */
+  facts?: Record<string, unknown>;
 }
 
 export interface HistoryEntry {
@@ -207,6 +209,21 @@ export interface ClientExample {
   check: string;
   /** True only once someone ran it in that client; generated is not verified. */
   verified: boolean;
+  /** A terminal command that adds the same (Claude Code). */
+  command?: string;
+}
+
+export type ConfigState = 'not-found' | 'not-configured' | 'up-to-date' | 'outdated' | 'unreadable';
+
+export interface IntegrationsStatus {
+  configs: { id: string; state: ConfigState }[];
+  clients: { client: string; lastAt: number; kind: string }[];
+}
+
+export interface LinkTestResult {
+  read: { ok: boolean; simulated: boolean | null; error: string | null };
+  proposal: { ok: boolean; planId: string | null; error: string | null };
+  milliseconds: number;
 }
 
 export interface Connections {

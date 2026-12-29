@@ -114,6 +114,7 @@ describe('forbidden capabilities', () => {
       'core/journal.ts',
       'desktop-host/external-server.ts',
       'desktop-host/history.ts',
+      'desktop-host/integrations.ts',
       'desktop-host/performance.ts',
       'desktop-host/policy-store.ts',
       'desktop-host/provider-settings.ts',

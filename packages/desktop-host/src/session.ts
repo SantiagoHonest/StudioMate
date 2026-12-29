@@ -450,6 +450,19 @@ export class StudioSession {
 
   // --- Policy and temporary authorizations: only the interface calls these ---
 
+  /** External clients seen since the app started: name, when, what they last asked for. */
+  private readonly externalClients = new Map<string, { lastAt: number; kind: string }>();
+
+  noteExternalClient(client: string, kind: string): void {
+    this.externalClients.set(client, { lastAt: Date.now(), kind });
+  }
+
+  recentExternalClients(): { client: string; lastAt: number; kind: string }[] {
+    return [...this.externalClients.entries()]
+      .map(([client, seen]) => ({ client, ...seen }))
+      .sort((a, b) => b.lastAt - a.lastAt);
+  }
+
   /** Whether the connected adapter runs this operation (0.4 ones need Remote Script 0.4). */
   async supports(operation: OperationName): Promise<boolean> {
     const connection = this.connection;
@@ -714,13 +727,20 @@ export class StudioSession {
     const outcome = await this.workflow(name, args);
     if (outcome.kind === 'read') return { kind: 'read' as const, result: outcome.result };
     const { goal, steps, facts } = outcome.plan;
-    const plan = await this.proposePlan(goal, steps, origin, client);
+    const plan = await this.proposePlan(goal, steps, origin, client, facts);
     return { kind: 'plan' as const, plan, facts };
   }
 
-  async proposePlan(goal: string, steps: PlanStepInput[], origin: Origin, client?: string) {
+  async proposePlan(
+    goal: string,
+    steps: PlanStepInput[],
+    origin: Origin,
+    client?: string,
+    facts?: Record<string, unknown>,
+  ) {
     await this.refreshLive();
-    const plan = await buildPlan(goal, steps, await this.planContext(origin), client ?? origin);
+    const built = await buildPlan(goal, steps, await this.planContext(origin), client ?? origin);
+    const plan: Plan = facts ? { ...built, facts } : built;
     this.plans.set(plan.id, plan);
     this.trimPlans();
     this.history.add({ origin, target: this.kind(), operation: 'plan', outcome: 'proposed' });
@@ -893,6 +913,7 @@ export class StudioSession {
     );
     const plan: Plan = {
       ...built,
+      facts: previous.facts,
       resumedFrom: { planId: previous.id, confirmed: [...confirmed], repeated },
     };
     this.plans.set(plan.id, plan);

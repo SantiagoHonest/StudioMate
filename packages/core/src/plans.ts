@@ -86,6 +86,11 @@ export interface Plan {
   review?: PlanReview | undefined;
   /** Set when this plan continues one that stopped part way. */
   resumedFrom?: { planId: string; confirmed: string[]; repeated: string[] } | undefined;
+  /**
+   * What the workflow that built it computed (chords, patterns, variations…), for the card.
+   * Descriptive only: not part of the fingerprint, never read back as steps.
+   */
+  facts?: Record<string, unknown> | undefined;
 }
 
 /** Why a whole plan cannot run right now, as data: the app chooses the words and the action. */

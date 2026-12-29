@@ -10,3 +10,4 @@ export * from './policy-store.js';
 export * from './protocol.js';
 export * from './session.js';
 export * from './performance.js';
+export * from './integrations.js';

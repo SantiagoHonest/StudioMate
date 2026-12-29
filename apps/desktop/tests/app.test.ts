@@ -138,6 +138,20 @@ describe('StudioMate Desktop interface', () => {
     expect(buttons('Continuar')).toHaveLength(0);
   });
 
+  it('shows what a musical plan will write: chords, rhythm and a piano roll', async () => {
+    await mount('connected');
+    await say('Crea una progresión en Re menor con séptimas');
+    expect(text()).toContain('Re menor · 4 compases');
+    const chords = [...root.querySelectorAll('.chords .chip')].map((chip) => chip.textContent);
+    expect(chords).toEqual(['Dm7', 'Gm7', 'C7', 'Fmaj7']);
+    expect(root.querySelectorAll('.rhythm .rhythm-row')).toHaveLength(3);
+    expect(text()).toContain('Charles cerrado');
+    expect(text()).toContain('Variación en los compases 8');
+    const roll = root.querySelector('svg.roll');
+    expect(roll?.getAttribute('aria-label')).toBe('Piano roll: 16 notas en 4 compases');
+    expect(roll?.querySelectorAll('rect.note')).toHaveLength(16);
+  });
+
   it('recovers a lost pairing from the plan card, keeping the request and the conversation', async () => {
     const { calls } = await mount('set-changed');
     await say('Prepara una sesión de composición a 85 BPM con cuatro pistas MIDI');
@@ -231,6 +245,23 @@ describe('StudioMate Desktop interface', () => {
       (element) => element.textContent.trim() === 'Permitir',
     );
     expect(allow).toHaveLength(0); // no permanent "allow" on real Live
+  });
+
+  it('tests the external connection without touching other apps, and says where each stands', async () => {
+    const { calls } = await mount('connected');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Ajustes"]')?.click();
+    await flush();
+    button('Integraciones MCP').click();
+    await flush();
+    expect(text()).toContain('Configurado con una ruta antigua');
+    expect(text()).toContain('Claude Desktop · flujo musical');
+    button('Probar ahora').click();
+    await flush();
+    expect(text()).toContain('Lectura correcta (Ableton Live)');
+    expect(text()).toContain('Propuesta recibida');
+    const methods = calls.map((call) => call.method);
+    expect(methods).toContain('integrationTest');
+    expect(methods).not.toContain('planApprove'); // the test never approves anything
   });
 
   it('protects a track from the inspector and shows it', async () => {

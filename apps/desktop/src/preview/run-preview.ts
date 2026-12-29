@@ -19,4 +19,5 @@ export async function runPreview(state: PreviewState): Promise<void> {
   }
   if (state === 'settings') ui.openSettings('ableton');
   if (state === 'permissions') ui.openSettings('permissions');
+  if (state === 'integrations') ui.openSettings('integrations');
 }

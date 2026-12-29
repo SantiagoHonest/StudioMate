@@ -273,6 +273,12 @@ async function toggleLock(): Promise<void> {
     order: 10;
   }
 
+  /* Second row, with the transport: the first row keeps only identity, lock and tools. */
+  .performance,
+  .stop-all {
+    order: 9;
+  }
+
   .spacer {
     display: none;
   }

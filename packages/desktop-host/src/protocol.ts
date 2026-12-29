@@ -3,6 +3,7 @@ import { PROFILES, RULES, WRITE_OPERATIONS } from '@studiomate/core';
 import * as z from 'zod/v4';
 import type { Assistant } from './assistant.js';
 import { clientExamples } from './connections.js';
+import { detectClientConfigs, testExternalLink } from './integrations.js';
 import { performanceSchema } from './performance.js';
 import { SHARE_LEVELS } from './provider-settings.js';
 import { PROVIDER_IDS } from './providers.js';
@@ -115,6 +116,11 @@ export function createMethods(session: StudioSession, assistant: Assistant) {
       session.scripts.restore(backup),
     ),
     connections: method(none, () => clientExamples()),
+    integrationsStatus: method(none, () => ({
+      configs: detectClientConfigs(),
+      clients: session.recentExternalClients(),
+    })),
+    integrationTest: method(none, () => testExternalLink(session.directory)),
     assistantSettings: method(none, () => assistant.getSettings()),
     providerUpdate: method(
       z.strictObject({
