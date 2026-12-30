@@ -45,6 +45,14 @@ interface Options {
   /** Tempo and meter written in the MIDI files (default: the manifest's). */
   midiBpm?: number;
   midiMeter?: [number, number];
+  /** Performed MIDI note for note equal to the written one (a layer without generative clips). */
+  samePerformed?: boolean;
+  /** Effects after Surge XT that sound. */
+  postFx?: string[];
+  muted?: string[];
+  solo?: string[];
+  /** The base layer's own clip per section: 5 quarter notes in bars of 3. */
+  sectionClips?: boolean;
 }
 
 function contractPackage({
@@ -52,6 +60,11 @@ function contractPackage({
   stemsIncludeMix,
   midiBpm = BPM,
   midiMeter = [6, 8],
+  samePerformed = false,
+  postFx = ['tape', 'reverb'],
+  muted = [],
+  solo = [],
+  sectionClips = false,
 }: Options = {}): Uint8Array {
   const midi = (notes: typeof WRITTEN) => midiFile(notes, { bpm: midiBpm, meter: midiMeter });
   const files = [
@@ -62,6 +75,19 @@ function contractPackage({
     { path: 'audio/stems/ritmo.wav', data: wavFile(SECONDS) },
     { path: 'sounds/surge/base.fxp', data: text('CcnK fake surge state') },
     {
+      path: 'sounds/base.json',
+      data: text(
+        JSON.stringify({
+          format: 2,
+          identity: 'surge-xt:Pads/Still',
+          chosen: 'surge-xt',
+          implementations: [],
+          frozen: null,
+          postFx: postFx.map((type) => ({ type, params: {}, equivalence: 'approximate' })),
+        }),
+      ),
+    },
+    {
       path: 'project.synthmate',
       data: text(
         JSON.stringify({ state: { layerSounds: { arpa: { values: { arpOn: 1, ghostOn: 1 } } } } }),
@@ -71,6 +97,17 @@ function contractPackage({
       path: 'scenes/scenes.json',
       data: text(
         JSON.stringify({
+          ...(sectionClips
+            ? {
+                sectionClips: {
+                  a: {
+                    base: { midi: 'midi/sections/a/base.mid', lengthTicks: 2400 },
+                    arpa: { midi: 'midi/sections/a/arpa.mid', lengthTicks: 2880, generative: true },
+                    ritmo: { midi: 'midi/sections/a/ritmo.mid', lengthTicks: 1440, off: true },
+                  },
+                },
+              }
+            : {}),
           sections: [
             { id: 'a', name: 'Tema', bars: 4, repeats: 1 },
             { id: 'b', name: 'Vuelta', bars: 4, repeats: 1 },
@@ -89,8 +126,8 @@ function contractPackage({
       data: text(
         JSON.stringify({
           volumes: { arpa: 0.8, base: 0.7 },
-          muted: {},
-          solo: [],
+          muted: Object.fromEntries(muted.map((id) => [id, true])),
+          solo,
           ...(legacy
             ? {}
             : {
@@ -107,9 +144,19 @@ function contractPackage({
   ];
   if (!legacy) {
     files.push(
-      { path: 'midi/performed/arpa.mid', data: midi(PERFORMED) },
+      { path: 'midi/performed/arpa.mid', data: midi(samePerformed ? WRITTEN : PERFORMED) },
       { path: 'midi/tracks/ritmo.mid', data: midi(DRUMS) },
     );
+  }
+  if (sectionClips) {
+    const many = Array.from({ length: 300 }, (_, i) => ({
+      pitch: 48 + (i % 12),
+      start: (i % 10) * 0.5,
+      duration: 0.25,
+    }));
+    for (const id of ['base', 'arpa', 'ritmo']) {
+      files.push({ path: `midi/sections/a/${id}.mid`, data: midi(many) });
+    }
   }
   const sources = [
     {
@@ -128,6 +175,7 @@ function contractPackage({
       stem: 'audio/stems/base.wav',
       stemSound: 'own',
       surge: { patch: 'Pads/Still', state: 'sounds/surge/base.fxp' },
+      sound: 'sounds/base.json',
     },
     ...(legacy
       ? []
@@ -206,8 +254,8 @@ describe('contract 2.1: reading', () => {
       'compound',
     ]);
     expect(inspection.sections).toEqual([
-      { name: 'Tema', startBar: 1, bars: 4 },
-      { name: 'Vuelta', startBar: 5, bars: 4 },
+      { id: 'a', name: 'Tema', startBar: 1, bars: 4 },
+      { id: 'b', name: 'Vuelta', startBar: 5, bars: 4 },
     ]);
     expect(inspection.lengthBars).toBe(8);
     const [arpa, base, ritmo] = inspection.layers;
@@ -288,12 +336,14 @@ describe('contract 2.1: planning', () => {
 
   it('puts gain, pan and color on MIDI tracks and only the color on stems that carry them', async () => {
     const planned = plan(await inspect(), { mode: 'hybrid' });
-    // Hybrid: Surge XT with its state and the drums as MIDI, SynthMate's synth as audio.
+    // Hybrid: all from the stems; Surge XT and the drums add their MIDI, muted.
     expect(planned.facts.layers.map((row) => [row.id, row.representation])).toEqual([
       ['arpa', 'audio'],
-      ['base', 'midi'],
-      ['ritmo', 'midi'],
+      ['base', 'both'],
+      ['ritmo', 'both'],
     ]);
+    expect(stepsFor(planned.steps, 'm2').some((s) => s.operation === 'set_track_mute')).toBe(true);
+    expect(stepsFor(planned.steps, 'a2').some((s) => s.operation === 'set_track_mute')).toBe(false);
     const base = stepsFor(planned.steps, 'm2');
     expect(base.find((s) => s.operation === 'set_track_volume')?.args).toMatchObject({ db: -6 });
     expect(base.find((s) => s.operation === 'set_track_pan')?.args).toMatchObject({ pan: -25 });
@@ -329,19 +379,104 @@ describe('contract 2.1: planning', () => {
   it('says for every layer what is kept, what is approximated and what does not transfer', async () => {
     const planned = plan(await inspect(), {
       mode: 'hybrid',
-      layers: { arpa: 'both' },
+      layers: { arpa: 'both', base: 'midi' },
     });
     for (const row of planned.facts.layers) {
       expect(row.kept.length + row.approximate.length + row.lost.length).toBeGreaterThan(0);
     }
     const base = rowOf(planned.facts.layers, 'base');
     expect(base.fidelity).toBe('exact-after-step');
-    expect(base.approximate.join(' ')).toMatch(/Efectos de SynthMate después de Surge XT/);
+    expect(base.approximate.join(' ')).toMatch(/Espacio: añade Reverb a mano/);
+    expect(base.lost.join(' ')).toMatch(/Cinta: no hay equivalente/);
+    expect(base.notes.join(' ')).toMatch(/No sonará hasta que cargues Surge XT/);
     const arpa = rowOf(planned.facts.layers, 'arpa');
     expect(arpa.representation).toBe('both');
     expect(arpa.midiSource).toBe('performed');
     // The MIDI alternative stays muted: the stem already sounds with the arpeggiator.
     expect(stepsFor(planned.steps, 'm1').some((s) => s.operation === 'set_track_mute')).toBe(true);
+  });
+});
+
+describe('contract 2.1: what the real packages showed', () => {
+  it('does not blame the arpeggiator when performed and written notes are the same', async () => {
+    const inspection = await inspect({ samePerformed: true });
+    const arpa = rowOf(plan(inspection, { mode: 'editing' }).facts.layers, 'arpa');
+    expect(arpa.midiSources).toEqual(['performed']);
+    expect(arpa.notes.join(' ')).not.toMatch(/ya incluye|difiere/);
+  });
+
+  it('warns about post effects only when some sound', async () => {
+    const editing = async (postFx: string[]) =>
+      rowOf(plan(await inspect({ postFx }), { mode: 'editing' }).facts.layers, 'base');
+    const silent = await editing([]);
+    expect([...silent.approximate, ...silent.lost].join(' ')).not.toMatch(/Surge XT|Cinta|Espacio/);
+  });
+
+  it('mutes what SynthMate’s solo leaves out', async () => {
+    const inspection = await inspect({ solo: ['arpa'] });
+    expect(inspection.layers.map((layer) => [layer.id, layer.muted])).toEqual([
+      ['arpa', false],
+      ['base', true],
+      ['ritmo', true],
+    ]);
+  });
+
+  it('leaves a muted layer out only when the set has no room for it', async () => {
+    const inspection = await inspect({ muted: ['arpa'] });
+    const full = { ...LIVE, trackCount: 6 };
+    const planned = planImport(inspection, { mode: 'sound' }, full, FOLDER);
+    expect(planned.facts.layers.map((row) => row.representation)).toEqual([
+      'skip',
+      'audio',
+      'audio',
+    ]);
+    expect(planned.facts.overLimit).toBe(false);
+    expect(rowOf(planned.facts.layers, 'arpa').notes.join(' ')).toMatch(/se queda fuera/);
+    const chosen = planImport(
+      inspection,
+      { mode: 'sound', layers: { arpa: 'audio' } },
+      full,
+      FOLDER,
+    );
+    expect(chosen.facts.overLimit).toBe(true);
+    const roomy = planImport(inspection, { mode: 'sound' }, { ...LIVE, trackLimit: null }, FOLDER);
+    expect(rowOf(roomy.facts.layers, 'arpa').representation).toBe('audio');
+    expect(stepsFor(roomy.steps, 'a1').some((s) => s.operation === 'set_track_mute')).toBe(true);
+  });
+
+  it('adds no MIDI alternative in hybrid when the tracks are needed for the stems', async () => {
+    const planned = planImport(
+      await inspect(),
+      { mode: 'hybrid' },
+      { ...LIVE, trackCount: 4 },
+      FOLDER,
+    );
+    // 4 free tracks: three stems and one MIDI alternative.
+    expect(planned.facts.layers.map((row) => row.representation)).toEqual([
+      'audio',
+      'both',
+      'audio',
+    ]);
+    expect(rowOf(planned.facts.layers, 'ritmo').notes.join(' ')).toMatch(/No caben más pistas/);
+  });
+
+  it('builds section scenes from each layer’s own clip, with its own loop', async () => {
+    const inspection = await inspect({ sectionClips: true });
+    const { steps } = plan(inspection, { mode: 'editing', sectionScenes: true });
+    const scene = (id: string) => stepsFor(steps, id);
+    // Base: its own 5-beat clip in 2 bars of 3; its 300 notes go in two changes.
+    expect(
+      scene('s1-m2').find((s) => s.operation === 'create_empty_midi_clip')?.args,
+    ).toMatchObject({ lengthBars: 2 });
+    expect(scene('s1-m2').filter((s) => s.operation === 'add_notes_to_clip')).toHaveLength(2);
+    expect(scene('s1-m2').find((s) => s.operation === 'set_clip_loop')?.args).toMatchObject({
+      startBeats: 0,
+      endBeats: 5,
+    });
+    // Arpa: its clip holds only the keys, so what sounded is cut from the whole part.
+    const arpa = scene('s1-m1').find((s) => s.operation === 'add_notes_to_clip');
+    expect(arpa?.args.notes).toHaveLength(24);
+    expect(scene('s1-m1').some((s) => s.operation === 'set_clip_loop')).toBe(false);
   });
 });
 
@@ -367,7 +502,11 @@ describe('contract 2.1: importing into the simulator', () => {
     const { plan: proposed } = await startImport(
       session,
       packagePath,
-      { mode: 'hybrid', layers: { arpa: 'both' }, sectionScenes: true },
+      {
+        mode: 'hybrid',
+        layers: { arpa: 'both', base: 'midi', ritmo: 'midi' },
+        sectionScenes: true,
+      },
       home,
     );
     expect(proposed.ready).toBe(true);

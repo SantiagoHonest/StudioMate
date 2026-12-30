@@ -151,6 +151,25 @@ describe('rejections', () => {
       error: { code: 'RATE_LIMITED' },
     });
   });
+
+  it('lets a whole approved import through, and nothing else, past that limit', async () => {
+    const { executor } = setup({ maxWritesPerMinute: 1 });
+    const approved = { preApproved: true, approvedImport: true };
+    for (const [suffix, tempo] of [
+      ['imp-1', 90],
+      ['imp-2', 91],
+    ] as const) {
+      expect(
+        await executor.execute('set_tempo', { requestId: id(suffix), tempo }, undefined, approved),
+      ).toMatchObject({ ok: true });
+    }
+    await executor.execute('set_tempo', { requestId: id('plain-1'), tempo: 92 });
+    expect(
+      await executor.execute('set_tempo', { requestId: id('plain-2'), tempo: 93 }, undefined, {
+        approvedImport: true, // without the person's approval it counts
+      }),
+    ).toMatchObject({ error: { code: 'RATE_LIMITED' } });
+  });
 });
 
 describe('repeated requests', () => {

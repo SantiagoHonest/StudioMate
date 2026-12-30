@@ -2386,7 +2386,7 @@ export const CAPABILITIES = [
       dep: ['audio.import', 'arr.create_clips'],
       src: ['exp-sim', 'exp-fake', 'repo-session'],
       ops: ['import_midi_clip', 'import_audio_clip'],
-      lim: 'Probado en el simulador y contra Live falso con el Remote Script 0.5 (sin instalar): pendiente de verificar en Live. Probado con paquetes sintéticos y la lectura de un paquete real de SynthMate; la importación real en Live, pendiente. Surge XT: paso manual (cargar el plugin y abrir su .fxp). Contrato 2.1 (MIDI interpretado o escrito, fader en dB, panorama, color, compás compuesto, ritmo declarado) solo con paquetes sintéticos: SynthMate aún no lo exporta.',
+      lim: 'Contrato 2.1 verificado con paquetes reales en el simulador; no verificado en Live. Surge XT se carga a mano; los pads de batería no se pueden verificar',
     },
   ),
   c(

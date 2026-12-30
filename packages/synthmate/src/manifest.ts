@@ -83,7 +83,14 @@ export const soundFileSchema = z.looseObject({
       }),
     )
     .max(16),
-  frozen: z.looseObject({ audio: path, upToDate: z.boolean().optional() }).optional(),
+  // Real packages write null for layers without a frozen take or post effects.
+  frozen: z.looseObject({ audio: path, upToDate: z.boolean().optional() }).nullable().optional(),
+  /** 2.1, Surge layers: SynthMate's effects applied after Surge, only those that sound. */
+  postFx: z
+    .array(z.looseObject({ type: z.string().max(40) }))
+    .max(16)
+    .nullable()
+    .optional(),
 });
 
 export const scenesFileSchema = z.looseObject({
@@ -108,7 +115,25 @@ export const scenesFileSchema = z.looseObject({
     )
     .max(1024)
     .default([]),
+  /** 2.1: one MIDI file per scene cell, section id → source id. */
+  sectionClips: z
+    .record(
+      z.string(),
+      z.record(
+        z.string(),
+        z.looseObject({
+          midi: path,
+          /** At 480 ticks per quarter note. */
+          lengthTicks: z.number().positive(),
+          generative: z.boolean().default(false),
+          off: z.boolean().default(false),
+        }),
+      ),
+    )
+    .default({}),
 });
+
+export type SmxScenes = z.infer<typeof scenesFileSchema>;
 
 /** Contract 2.1: one layer's fader in Live's units. */
 export const layerMixSchema = z.looseObject({

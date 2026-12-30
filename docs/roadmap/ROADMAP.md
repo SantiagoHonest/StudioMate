@@ -23,9 +23,12 @@
 | 06f | Sesión única de validación en Live | [Preparada](../testing/VALIDATION_SESSION.md) |
 | 07a | 1.0 RC1: importar desde SynthMate (`.smx`), Remote Script 0.5, A/B de sonido, plantillas y perfiles | Hecho en simulación y Live falso; **0.5 sin instalar** |
 | 07b | Validación única A/B/C (~25 min) | [Preparada](../testing/VALIDATION_SESSION.md) |
-| 07c | Cambios en SynthMate (ritmo declarado, MIDI interpretado, mezcla en dB, compás) | [Propuestos](../integrations/SYNTHMATE_REQUIRED_CHANGES.md) a su equipo |
+| 07c | Cambios en SynthMate (ritmo declarado, MIDI interpretado, mezcla en dB, compás) | Hecho (SynthMate M13) |
+| 08a | Cierre de interoperabilidad con paquetes reales | Hecho en simulador; **pendiente en Live** |
+| — | Fuera de la 1.0: Ableton Link, sincronización bidireccional avanzada, más compases en SynthMate, MusicLens, masterización, plugins propios, cloud, distribución pública | Aplazado |
 | 08 | Firma Developer ID, notarización e instalador distribuible | Pendiente (cuenta de desarrollador de Apple, decisión del propietario) |
 | 09 | Adaptador MusicLens, analizador propio, masterización | Aplazado (congelación de alcance del Prompt 07) |
 
-**Siguiente paso:** la [sesión única de validación](../testing/VALIDATION_SESSION.md): instalar el
-DMG y el script 0.4.0 (con autorización) sobre un set desechable y recorrer la lista.
+**Siguiente paso:** la [sesión única de validación](../testing/VALIDATION_SESSION.md) musical en
+Ableton (instalar el DMG y el script 0.5.0, con autorización). El desarrollo funcional queda
+cerrado: solo correcciones, estabilidad y configuración del estudio.

@@ -64,6 +64,11 @@ export interface ExecuteContext {
    * Only the desktop session sets it; "block" rules and locks still apply.
    */
   preApproved?: boolean;
+  /**
+   * A step of a package import the person approved as a whole. Imports are many small changes,
+   * bounded by the plan, so the per-minute limit would leave them half done.
+   */
+  approvedImport?: boolean;
 }
 
 export interface Envelope {
@@ -221,7 +226,7 @@ export class Executor {
     signal: AbortSignal | undefined,
     request: ExecuteContext,
   ): Promise<unknown> {
-    this.limiter.consume();
+    if (!(request.preApproved && request.approvedImport)) this.limiter.consume();
     const task = this.writeQueue.then(async () => {
       if (rule === 'ask' && !request.preApproved) await this.requireApproval(operation, input);
       if (definition.effect === 'destructive') {

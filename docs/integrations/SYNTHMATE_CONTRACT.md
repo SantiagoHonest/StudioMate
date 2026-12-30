@@ -46,14 +46,17 @@ sin red, sin ejecutar nada del paquete).
 
 ## Contrato 2.1 (campos nuevos, opcionales, con `version: 2`)
 
-Implementado en StudioMate el 2026-12-29 y probado con paquetes sintéticos
-(`tests/unit/synthmate-contract.test.ts`). **SynthMate aún no los escribe** (revisado en modo
-lectura el mismo día): se validan con un paquete auténtico en la sesión conjunta.
+Implementado en StudioMate el 2026-12-29. SynthMate los exporta desde su entrega M13; verificado el
+mismo día con tres paquetes auténticos (A, B, C) y los anteriores, en el simulador (no en Live).
+Pruebas de regresión con paquetes pequeños sintéticos: `tests/unit/synthmate-contract.test.ts`.
+Comprobación repetible de paquetes reales: `node scripts/eval/smx-packages.mjs <paquetes>`.
 
 | Campo | Forma | Significado | Qué hace StudioMate |
 | --- | --- | --- | --- |
 | `sources[].performedMidi` | ruta, p. ej. `midi/performed/<id>.mid` | El MIDI **tal como suena**: arpegiador y Fantasma aplicados (como `midi/take-performed.mid` para la toma) | Ofrece elegir entre interpretado (por defecto) y escrito (`sources[].midi`) |
 | `sources[]` con `engine: "drums"` y `midi` | fuente normal | La capa de ritmo declarada, con su MIDI General MIDI (36 bombo, 38 caja, 42 charles…) | Capa MIDI con un kit de Live; ya no es «no declarada» |
+| `sounds/<id>.json` › `postFx` | `[{type, params, equivalence}]` en capas Surge | Efectos que suenan después de Surge (ya van en el stem) | Los nombra por capa solo si los hay: aproximables a mano en Live o sin equivalente (Cinta). No inserta nada |
+| `scenes/scenes.json` › `sectionClips` | sección → capa → `{midi, lengthTicks, generative, off}` | El clip propio de cada celda | Escenas de Session con la longitud de cada clip (bucle si no son compases enteros). Las generativas con MIDI interpretado se cortan del arreglo |
 | `tempo.beatUnit` | 1, 2, 4, 8 o 16 | Denominador del compás. `beatsPerBar` es el numerador | `set_time_signature` exacto; 6/8, 9/8, 12/8 se marcan como compuestos |
 | `mix/mix.json` › `layers.<id>.gainDb` | número (dB) o `null` | Fader de la capa en dB; `null` = −∞ (JSON no tiene infinito) | En pistas MIDI: `set_track_volume` (límite de Live −70…+6 dB) |
 | `mix/mix.json` › `layers.<id>.pan` | −1…1 | Panorama del fader | En pistas MIDI: `set_track_pan` (−50…50) |
@@ -66,9 +69,12 @@ lectura el mismo día): se validan con un paquete auténtico en la sesión conju
   `scenes/scenes.json` son 480 por negra. Un compás mide `beatsPerBar × 4 / beatUnit` negras
   (6/8 = 3). Si el tempo o el compás de los `.mid` no coinciden con el manifiesto, la inspección
   lo avisa.
-- **Sin dobles transformaciones.** El MIDI interpretado ya contiene el arpegiador y Fantasma: StudioMate
-  nunca añade un arpegiador ni efectos, y lo advierte en la capa. El MIDI escrito se marca como
-  aproximado si la capa los usa.
+- **Sin dobles transformaciones.** StudioMate nunca añade un arpegiador ni efectos. Solo atribuye una
+  diferencia a Fantasma o al arpegiador si las notas interpretadas y escritas **difieren** y la capa
+  declara ese modo; si difieren sin modo declarado, lo dice así; si son iguales, no avisa ni ofrece
+  elegir.
+- **Mute y solo.** No están en los stems ni faltan en `mix.wav`: la pista entra en mute. `solo`
+  silencia las demás. Si el set no tiene sitio, las capas silenciadas se quedan fuera primero.
 - **Sin dobles ganancias.** SynthMate renderiza cada stem desde su fader y con sus curvas de volumen
   (`songRender.ts`, verificado en el código): esas ganancias no se aplican otra vez al audio. En
   «ambos», la pista MIDI (silenciada) sí lleva el fader, para que al cambiar suene igual de alto.
@@ -79,14 +85,27 @@ lectura el mismo día): se validan con un paquete auténtico en la sesión conju
 - **Compatibilidad.** Sin estos campos el paquete se lee como antes (x/4, MIDI escrito, sin
   faders, ritmo huérfano como audio). Los volúmenes 0–1 de v2 nunca se aplican.
 
-### Hipótesis a confirmar con un paquete auténtico
+### Hipótesis, contrastadas con los paquetes auténticos (2026-12-29)
 
-1. La ruta de `performedMidi` y que sea determinista (misma semilla que el stem).
-2. Que `gainDb` sea el fader **inicial** (las curvas siguen sin transferirse).
-3. Que `stemsIncludeMix` quede en `true` (hoy es así en `songRender.ts`).
-4. Que `beatUnit` acompañe a un `TimeSig` con denominador distinto de 4 en SynthMate (hoy
-   `den: 4` fijo).
-5. Que la capa de ritmo use `id: "ritmo"` y notas General MIDI.
+| # | Hipótesis | Resultado |
+| --- | --- | --- |
+| 1 | `performedMidi` en `midi/performed/<id>.mid` y determinista | ✔ B y su segunda exportación: MIDI escrito, interpretado y por sección idénticos |
+| 2 | `gainDb` es el fader inicial | ✔ valores leídos (C base −4,72; Teclas +1,33; audio −1,94) y código de SynthMate |
+| 3 | `stemsIncludeMix: true` | ✔ en los tres |
+| 4 | `beatUnit` distinto de 4 | **No comprobable**: SynthMate solo tiene x/4. Cubierto solo con paquetes sintéticos |
+| 5 | Ritmo con `id: "ritmo"` y General MIDI | ✔ canal 10, notas 36, 37, 38, 42, 45, 47 |
 
-Si el paquete real difiere, se adapta el lector (`packages/synthmate`) y se documenta aquí antes
-de cerrar la integración.
+### Discrepancias de `coordinacion-studiomate.md` §13
+
+| Punto | Decisión |
+| --- | --- |
+| 1 `postFx` | Se lee; sin efectos, sin aviso |
+| 2 Falso positivo de Fantasma / arpegiador | Corregido (compara las notas) |
+| 3 `midi/sections/` | Se usan en las escenas; los clips de más de 256 notas ya no se omiten |
+| 4 `locators` | Se siguen usando `regions`: coinciden en todos los paquetes |
+| 5 Ritmo mudo en híbrido | El ritmo suena desde su stem; el MIDI va silenciado si cabe. También Surge |
+| 6 Instrumentos con biblioteca de Live | Solo se busca un kit de batería. SFZ: se avisa de que Live no lo abre. Pendiente en Live |
+| 7 `mix.wav` con capas en mute y limitador | Avisado en el plan |
+
+Los volúmenes por escena (p. ej. el colchón de C en el Puente) solo están en el audio y como CC en
+los `.mid`: no llegan a los clips MIDI de Live.

@@ -332,6 +332,8 @@ export interface SmxLayerSummary {
   declared: boolean;
   midi: { path: string; notes: number; endBeats: number } | null;
   performedMidi: { path: string; notes: number; endBeats: number } | null;
+  performedDiffers: boolean | null;
+  postFx: string[] | null;
   stem: AudioSummary | null;
   frozen: AudioSummary | null;
   surge: { state: string | null; patch: string | null } | null;

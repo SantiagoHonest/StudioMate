@@ -1,8 +1,9 @@
 # Cambios propuestos en SynthMate (para su equipo / agente)
 
-> **Estado 2026-12-29:** StudioMate ya lee todo lo de P1 y P2 salvo `postFx` (ver
-> [SYNTHMATE_CONTRACT](SYNTHMATE_CONTRACT.md), «Contrato 2.1»), probado con paquetes sintéticos.
-> Falta que SynthMate lo exporte; el formato exacto esperado está en cada apartado.
+> **Estado 2026-12-29:** hecho en SynthMate (M13) y leído por StudioMate, `postFx` incluido.
+> **No queda ningún cambio imprescindible en SynthMate para la 1.0.** Opcional, sin prioridad:
+> panorama por capa, compases con denominador distinto de 4 y Ableton Link. El documento queda como
+> historial del acuerdo; ver [SYNTHMATE_CONTRACT](SYNTHMATE_CONTRACT.md), «Contrato 2.1».
 
 Documento de coordinación. **StudioMate no ha modificado SynthMate.** Cada cambio es compatible
 hacia atrás si se respeta el punto 0. Prioridad: P1 (pérdida real hoy), P2 (mejor fidelidad),

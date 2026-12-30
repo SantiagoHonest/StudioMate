@@ -7,8 +7,14 @@
  * SynthMate's Línea (stems all start at the same point); sections become locators, and
  * optionally Session scenes with each MIDI part cut by section.
  */
-import type { LibraryMatch } from '@studiomate/contracts';
-import type { LayerMidi, SmxInspection, SmxLayer } from '@studiomate/synthmate';
+import { LIMITS, type LibraryMatch } from '@studiomate/contracts';
+import type {
+  LayerMidi,
+  ParsedNote,
+  SmxInspection,
+  SmxLayer,
+  SmxSection,
+} from '@studiomate/synthmate';
 import type { PlanStepInput } from './plans.js';
 
 /** Fidelidad sonora, edición musical o híbrida (Prompt 07 §6). */
@@ -105,7 +111,10 @@ const hasNotes = (midi: LayerMidi | null): midi is LayerMidi =>
 export function midiSourceOptions(layer: SmxLayer): MidiSource[] {
   const options: MidiSource[] = [];
   if (hasNotes(layer.performedMidi)) options.push('performed');
-  if (hasNotes(layer.midi)) options.push('written');
+  // The same notes twice is not a choice.
+  if (hasNotes(layer.midi) && !(options.length > 0 && layer.performedDiffers === false)) {
+    options.push('written');
+  }
   return options;
 }
 
@@ -124,19 +133,67 @@ export function representationOptions(layer: SmxLayer): LayerRepresentation[] {
   return options;
 }
 
-/** The mode's choice for a layer, among what the layer actually has. */
+/**
+ * The mode's choice for a layer, among what the layer actually has. Hybrid starts from the
+ * stem, which always sounds; `chooseRepresentations` adds the MIDI where Live can rebuild it.
+ */
 export function defaultRepresentation(layer: SmxLayer, mode: ImportMode): LayerRepresentation {
   const options = representationOptions(layer);
   const has = (rep: LayerRepresentation) => options.includes(rep);
   if (!has('audio') && !has('midi')) return 'skip';
-  if (mode === 'sound') return has('audio') ? 'audio' : 'midi';
   if (mode === 'editing') return has('midi') ? 'midi' : 'audio';
-  // Hybrid, as SynthMate's own export: what Live can play with the same sound stays MIDI
-  // (Surge XT with its state, drums); SynthMate's synth does not exist in Live, so it is audio.
-  const playableInLive =
-    (layer.engine === 'surge-xt' && layer.surge?.state != null) || layer.engine === 'drums';
-  if (playableInLive && has('midi')) return 'midi';
   return has('audio') ? 'audio' : 'midi';
+}
+
+/** Layers whose own sound Live can get back: Surge XT from its state, drums from a kit. */
+const rebuildableInLive = (layer: SmxLayer) =>
+  (layer.engine === 'surge-xt' && layer.surge?.state != null) || layer.engine === 'drums';
+
+const tracksOf = (representation: LayerRepresentation) =>
+  representation === 'both' ? 2 : representation === 'skip' ? 0 : 1;
+
+/**
+ * One representation per layer. Only when the set has a track limit: muted layers are left out
+ * first, and hybrid adds editable MIDI tracks only while there is room. Choices made by the
+ * person are never changed.
+ */
+function chooseRepresentations(
+  inspection: SmxInspection,
+  choices: ImportChoices,
+  available: number,
+): Map<string, { representation: LayerRepresentation; droppedMuted: boolean }> {
+  const out = new Map<string, { representation: LayerRepresentation; droppedMuted: boolean }>();
+  const chosen = new Set<string>();
+  for (const layer of inspection.layers) {
+    const wanted = choices.layers?.[layer.id];
+    const valid = wanted !== undefined && representationOptions(layer).includes(wanted);
+    if (valid) chosen.add(layer.id);
+    out.set(layer.id, {
+      representation: valid ? wanted : defaultRepresentation(layer, choices.mode),
+      droppedMuted: false,
+    });
+  }
+  let needed = [...out.values()].reduce((sum, row) => sum + tracksOf(row.representation), 0);
+  if (choices.mixReference && inspection.mixReference) needed++;
+
+  for (const layer of inspection.layers) {
+    const row = out.get(layer.id);
+    if (!row || needed <= available) break;
+    if (!layer.muted || chosen.has(layer.id) || row.representation === 'skip') continue;
+    needed -= tracksOf(row.representation);
+    out.set(layer.id, { representation: 'skip', droppedMuted: true });
+  }
+
+  if (choices.mode !== 'hybrid') return out;
+  for (const layer of inspection.layers) {
+    const row = out.get(layer.id);
+    if (!row || needed >= available) break;
+    const canAdd = representationOptions(layer).includes('both') && rebuildableInLive(layer);
+    if (chosen.has(layer.id) || row.representation !== 'audio' || !canAdd) continue;
+    needed++;
+    out.set(layer.id, { representation: 'both', droppedMuted: false });
+  }
+  return out;
 }
 
 interface LayerContext {
@@ -151,6 +208,30 @@ const LIVE_MODE_NAMES: Record<string, string> = { arpeggiator: 'arpegiador', gho
 const modeNames = (layer: SmxLayer) =>
   layer.liveModes.map((mode) => LIVE_MODE_NAMES[mode] ?? mode).join(' y ');
 
+/** A way of playing is only in the sound when performed and written notes really differ. */
+const playedDifferently = (layer: SmxLayer) => layer.performedDiffers !== false;
+
+const EFFECT_NAMES: Record<string, string> = {
+  tape: 'Cinta',
+  reverb: 'Espacio',
+  delay: 'Delay',
+  chorus: 'Coro',
+  crush: 'Crush',
+  highpass: 'Paso alto',
+  autopan: 'Autopan',
+  widen: 'Amplitud',
+};
+/** Effects a Live device can only imitate by hand; the rest have no counterpart. */
+const EFFECT_STAND_INS: Record<string, string> = {
+  reverb: 'Reverb',
+  delay: 'Delay',
+  chorus: 'Chorus-Ensemble',
+  highpass: 'Auto Filter',
+  autopan: 'Auto Pan',
+  crush: 'Redux',
+  widen: 'Utility',
+};
+
 /** How faithful the layer arrives, what to know, and what is kept, approximated or lost. */
 function describeLayer(
   context: LayerContext,
@@ -162,6 +243,9 @@ function describeLayer(
   const lost: string[] = [];
   if (!layer.declared)
     notes.push('SynthMate no declara esta capa en el paquete: solo llega su audio.');
+  if (layer.muted && representation !== 'skip') {
+    notes.push('Silenciada en SynthMate: entra en mute.');
+  }
   if (representation === 'skip') {
     lost.push('Toda la capa (queda en la carpeta de la importación)');
     return { fidelity: 'none', notes, kept, approximate, lost };
@@ -174,7 +258,7 @@ function describeLayer(
     return { fidelity: audio, notes, kept, approximate, lost };
   }
   if (representation === 'midi') return { fidelity: midi, notes, kept, approximate, lost };
-  notes.push('La pista MIDI queda silenciada: suena el audio. Cambia cuál suena desde Live.');
+  notes.push('Suena el audio. La pista MIDI entra silenciada, lista para editar.');
   return { fidelity: audio, notes, kept, approximate, lost };
 }
 
@@ -202,62 +286,29 @@ function describeAudio(
   if (inspection.stemsIncludeMix) {
     kept.push('Volumen, curvas y panorama de SynthMate (ya están en el audio)');
   }
-  if (layer.liveModes.length > 0) kept.push(`${modeNames(layer)} (ya suenan en el audio)`);
+  if (layer.liveModes.length > 0 && playedDifferently(layer)) {
+    kept.push(`${modeNames(layer)} (ya suenan en el audio)`);
+  }
+  if (layer.postFx?.length) kept.push(`Efectos ${effectNames(layer.postFx)} (ya en el audio)`);
   lost.push('Tempo flexible: el audio entra sin Warp');
   return fidelity;
 }
 
 function describeMidi(
-  { layer, representation, midiSource, instrument, inspection }: LayerContext,
+  context: LayerContext,
   notes: string[],
   kept: string[],
   approximate: string[],
   lost: string[],
 ): Fidelity {
+  const { layer, representation, midiSource, inspection } = context;
   if (representation !== 'midi' && representation !== 'both') return 'none';
-  let fidelity: Fidelity = 'approximate';
   if (representation === 'midi') kept.push('Alineación: todas las capas desde el compás 1');
-  if (midiSource === 'performed') {
-    kept.push('Notas tal como suenan (MIDI interpretado)');
-    if (layer.liveModes.length > 0) {
-      notes.push(
-        `Este MIDI ya incluye el ${modeNames(layer)}: no añadas otro en Live ni lo vuelvas a pasar por SynthMate, o se aplicaría dos veces.`,
-      );
-    }
-  } else {
-    kept.push('Notas tal como se escribieron');
-    if (layer.liveModes.length > 0) {
-      notes.push(`El MIDI es lo escrito: el ${modeNames(layer)} solo existe en SynthMate.`);
-      lost.push(`${modeNames(layer)}: no están en el MIDI escrito`);
-    }
-  }
-  if (layer.engine === 'surge-xt' && layer.surge?.state) {
-    fidelity = 'exact-after-step';
-    notes.push(
-      'Para el sonido exacto: carga Surge XT en la pista y abre su estado .fxp (paso manual).',
-    );
-    approximate.push('Efectos de SynthMate después de Surge XT, si los usa: no viajan en el .fxp');
-  } else if (layer.engine === 'drums') {
-    const name = instrument?.name;
-    notes.push(
-      name
-        ? `Suena con ${name}, no con la batería de SynthMate.`
-        : 'Necesita una batería de Live: no se encontró ninguna.',
-    );
-    approximate.push(
-      name ? `Sonido: ${name} (notas General MIDI)` : 'Sonido: falta una batería de Live',
-    );
-  } else {
-    notes.push(
-      layer.sfz
-        ? 'El sinte de SynthMate no existe en Live: elige un instrumento (su SFZ queda en la carpeta, para sfizz).'
-        : 'El sinte de SynthMate no existe en Live: elige un instrumento de Live.',
-    );
-    approximate.push(
-      instrument ? `Sonido: ${instrument.name} de Live` : 'Sonido: falta un instrumento de Live',
-    );
-  }
-  if (midiSource === 'written' && layer.liveModes.length > 0) fidelity = 'approximate';
+  describeNotes(layer, midiSource, notes, kept, lost);
+  let fidelity = describeInstrument(context, notes, approximate);
+  describePostFx(layer, approximate, lost);
+  const writtenOnly = midiSource === 'written' && layer.liveModes.length > 0;
+  if (writtenOnly && playedDifferently(layer)) fidelity = 'approximate';
   if (layer.mix && (layer.mix.gainDb !== null || layer.mix.pan !== null)) {
     kept.push('Volumen inicial y panorama del fader');
   } else {
@@ -265,6 +316,102 @@ function describeMidi(
   }
   if (inspection.hasAutomation) lost.push('Curvas de volumen y automatización de SynthMate');
   return fidelity;
+}
+
+/** What the notes are, and whether adding an arpeggiator in Live would double something. */
+function describeNotes(
+  layer: SmxLayer,
+  midiSource: MidiSource | null,
+  notes: string[],
+  kept: string[],
+  lost: string[],
+) {
+  if (midiSource === 'performed') {
+    kept.push('Notas tal como suenan (MIDI interpretado)');
+    if (layer.performedDiffers !== true) return;
+    notes.push(
+      layer.liveModes.length > 0
+        ? `Este MIDI ya incluye el ${modeNames(layer)}: no añadas otro en Live o sonará doble.`
+        : 'Lo que sonó difiere de lo escrito y el paquete no dice por qué: no añadas generadores encima.',
+    );
+    return;
+  }
+  kept.push('Notas tal como se escribieron');
+  if (layer.performedDiffers === true) {
+    notes.push('El MIDI es lo escrito, no lo que sonó.');
+    lost.push(
+      layer.liveModes.length > 0
+        ? `${modeNames(layer)}: no están en el MIDI escrito`
+        : 'Las diferencias entre lo escrito y lo que sonó',
+    );
+  } else if (layer.performedDiffers === null && layer.liveModes.length > 0) {
+    notes.push(
+      `La capa tiene ${modeNames(layer)} y el paquete no trae lo que sonó: el MIDI puede no incluirlo.`,
+    );
+    lost.push(`${modeNames(layer)}: puede que no estén en el MIDI escrito`);
+  }
+}
+
+/** What will make the MIDI track sound in Live, and what the person has to do for it. */
+function describeInstrument(
+  { layer, representation, instrument }: LayerContext,
+  notes: string[],
+  approximate: string[],
+): Fidelity {
+  const silentUntil = representation === 'midi' ? 'No sonará hasta que' : 'Para usar el MIDI,';
+  if (layer.engine === 'surge-xt' && layer.surge?.state) {
+    notes.push(
+      `${silentUntil} cargues Surge XT en la pista y abras su estado .fxp (paso manual, abajo).`,
+    );
+    return 'exact-after-step';
+  }
+  if (layer.engine === 'drums') {
+    if (instrument) {
+      notes.push(
+        `Se carga ${instrument.name}. StudioMate no puede comprobar qué nota toca cada pad: escucha que bombo, caja y charles estén en su sitio.`,
+      );
+      approximate.push(`Sonido: ${instrument.name} (notas General MIDI, pads sin verificar)`);
+    } else {
+      notes.push(`${silentUntil} asignes una batería: no se encontró ninguna.`);
+      approximate.push('Sonido: falta una batería de Live');
+    }
+    return 'approximate';
+  }
+  const source = layer.sfz
+    ? 'SynthMate la toca con un instrumento grabado (SFZ) que Live no abre.'
+    : 'El sinte de SynthMate no existe en Live.';
+  if (instrument) {
+    notes.push(`${source} Se carga ${instrument.name}, que suena parecido pero no igual.`);
+    approximate.push(`Sonido: ${instrument.name} de Live`);
+  } else {
+    notes.push(`${source} ${silentUntil} elijas un instrumento.`);
+    approximate.push(
+      layer.sfz
+        ? 'Sonido: un instrumento de Live parecido, o el SFZ del paquete con sfizz (gratuito)'
+        : 'Sonido: falta un instrumento de Live',
+    );
+  }
+  return 'approximate';
+}
+
+const effectNames = (effects: string[]) =>
+  effects.map((effect) => EFFECT_NAMES[effect] ?? effect).join(', ');
+
+/** Surge XT's state does not carry SynthMate's effects: say which, only if any sounds. */
+function describePostFx(layer: SmxLayer, approximate: string[], lost: string[]) {
+  if (layer.postFx === null) {
+    approximate.push('El paquete no dice qué efectos hay después de Surge XT: no van en el .fxp');
+    return;
+  }
+  for (const effect of layer.postFx) {
+    const name = EFFECT_NAMES[effect] ?? effect;
+    const standIn = EFFECT_STAND_INS[effect];
+    if (standIn) {
+      approximate.push(`${name}: añade ${standIn} a mano si tu Live lo incluye (no sonará igual)`);
+    } else {
+      lost.push(`${name}: no hay equivalente en Live (solo está en el audio)`);
+    }
+  }
 }
 
 const beatsPerBarOf = (inspection: SmxInspection) =>
@@ -297,13 +444,18 @@ export function planImport(
     });
   }
 
-  const midiTracks: { layer: SmxLayer; stepId: string; midi: LayerMidi | null }[] = [];
+  const tracksAvailable =
+    live.trackLimit === null ? null : Math.max(0, live.trackLimit - live.trackCount);
+  const representations = chooseRepresentations(
+    inspection,
+    choices,
+    tracksAvailable ?? Number.POSITIVE_INFINITY,
+  );
+  const midiTracks: MidiTrack[] = [];
   let tracksNeeded = 0;
   for (const [index, layer] of inspection.layers.entries()) {
     const options = representationOptions(layer);
-    const wanted = choices.layers?.[layer.id];
-    const representation =
-      wanted && options.includes(wanted) ? wanted : defaultRepresentation(layer, choices.mode);
+    const { representation = 'skip', droppedMuted = false } = representations.get(layer.id) ?? {};
     const usesMidi = representation === 'midi' || representation === 'both';
     const midiSources = midiSourceOptions(layer);
     const wantedSource = choices.midiSources?.[layer.id];
@@ -313,8 +465,31 @@ export function planImport(
         : (midiSources[0] ?? null)
       : null;
     const instrument = usesMidi ? (instruments[layer.id] ?? null) : null;
-    const tracks = representation === 'both' ? 2 : representation === 'skip' ? 0 : 1;
+    const tracks = tracksOf(representation);
     tracksNeeded += tracks;
+    const described = describeLayer({
+      layer,
+      representation,
+      midiSource,
+      instrument,
+      inspection,
+    });
+    const wantsMidi =
+      choices.mode === 'hybrid' &&
+      representation === 'audio' &&
+      choices.layers?.[layer.id] === undefined &&
+      options.includes('both') &&
+      rebuildableInLive(layer);
+    if (wantsMidi) {
+      described.notes.push(
+        'No caben más pistas: llega solo el audio; su MIDI queda en la carpeta de la importación.',
+      );
+    }
+    if (droppedMuted) {
+      described.notes.push(
+        'No cabe y está silenciada en SynthMate: se queda fuera. Puedes incluirla eligiendo otra opción.',
+      );
+    }
     rows.push({
       id: layer.id,
       label: layer.label,
@@ -325,14 +500,14 @@ export function planImport(
       instrument: instrument?.name ?? null,
       midiSource,
       midiSources,
-      ...describeLayer({ layer, representation, midiSource, instrument, inspection }),
+      ...described,
     });
     const n = String(index + 1);
     const color = layer.mix?.color ?? COLORS[layer.engine] ?? '#c8c8c8';
     if (usesMidi) {
       const id = `m${n}`;
       const midi = chosenMidi(layer, midiSource);
-      midiTracks.push({ layer, stepId: id, midi });
+      midiTracks.push({ layer, stepId: id, midi, midiSource });
       steps.push({ id, operation: 'create_midi_track', args: { name: layer.label } });
       if (instrument) {
         steps.push({
@@ -381,7 +556,10 @@ export function planImport(
       if (layer.engine === 'surge-xt' && layer.surge?.state) {
         const fxp = folder.files[layer.surge.state];
         manualSteps.push(
-          `«${layer.label}»: arrastra Surge XT (Plug-ins › VST3) a su pista y, en Surge, «Open Patch…» › ${fxp ?? layer.surge.state}.`,
+          `«${layer.label}»: arrastra Surge XT (Plug-ins › VST3) a su pista MIDI y, en Surge, «Open Patch…» › ${fxp ?? layer.surge.state}.` +
+            (representation === 'both'
+              ? ` Para comparar, activa esa pista y silencia «${layer.label} · audio» (nunca las dos a la vez).`
+              : ''),
         );
       }
     }
@@ -460,15 +638,26 @@ export function planImport(
     }
   }
 
-  if (choices.sectionScenes) addSectionScenes(inspection, live, midiTracks, steps, notes);
+  // Scenes hold the MIDI parts: without a MIDI track they would be empty.
+  if (choices.sectionScenes && midiTracks.length > 0) {
+    addSectionScenes(inspection, live, midiTracks, steps, notes);
+  }
 
-  const tracksAvailable =
-    live.trackLimit === null ? null : Math.max(0, live.trackLimit - live.trackCount);
   const overLimit = tracksAvailable !== null && tracksNeeded > tracksAvailable;
   const strategies = overLimit ? strategiesFor(rows, tracksNeeded, tracksAvailable, live) : [];
   if (inspection.meterKind === 'compound') {
     notes.push(
       `Compás compuesto ${String(inspection.beatsPerBar)}/${String(inspection.denominator)}: Live cuenta ${String(barBeats)} negras por compás y el tempo sigue en negras (${String(inspection.tempo)} BPM).`,
+    );
+  }
+  if (inspection.layers.some((layer) => layer.muted) && inspection.mixReference) {
+    notes.push(
+      'La mezcla exportada por SynthMate (mix.wav) incluye las capas silenciadas: Live, con ellas en mute, sonará como SynthMate al tocar, no como ese archivo.',
+    );
+  }
+  if (inspection.caveats.some((caveat) => /limitador/i.test(caveat))) {
+    notes.push(
+      'El limitador del máster de SynthMate no se reconstruye: la suma en Live puede pasarse de 0 dB. Baja el máster o añade un limitador.',
     );
   }
   if (rows.some((row) => row.representation === 'audio' || row.representation === 'both')) {
@@ -499,11 +688,38 @@ export function planImport(
   };
 }
 
-/** Session scenes named after the sections, with each MIDI part cut to its section. */
+interface MidiTrack {
+  layer: SmxLayer;
+  stepId: string;
+  midi: LayerMidi | null;
+  midiSource: MidiSource | null;
+}
+
+/**
+ * The notes of one layer in one section. The layer's own clip (contract 2.1) keeps its length,
+ * even shorter than the section; a generative one holds only the keys, so what sounded is cut
+ * from the whole part instead.
+ */
+function sectionPart(
+  { layer, midi, midiSource }: MidiTrack,
+  section: SmxSection,
+  barBeats: number,
+): { notes: ParsedNote[]; beats: number } {
+  const own = section.id === null ? undefined : layer.sectionClips[section.id];
+  if (own && !(own.generative && midiSource === 'performed')) return own;
+  const from = (section.startBar - 1) * barBeats;
+  const to = from + section.bars * barBeats;
+  const notes = (midi?.notes ?? [])
+    .filter((note) => note.start >= from - 1e-6 && note.start < to - 1e-6)
+    .map((note) => ({ ...note, start: note.start - from }));
+  return { notes, beats: to - from };
+}
+
+/** Session scenes named after the sections, with each MIDI layer's part as one clip. */
 function addSectionScenes(
   inspection: SmxInspection,
   live: ImportLiveFacts,
-  midiTracks: { layer: SmxLayer; stepId: string; midi: LayerMidi | null }[],
+  midiTracks: MidiTrack[],
   steps: PlanStepInput[],
   notes: string[],
 ) {
@@ -521,45 +737,56 @@ function addSectionScenes(
   for (const [index, section] of sections.entries()) {
     const sceneId = `s${String(index + 1)}`;
     steps.push({ id: sceneId, operation: 'create_scene', args: { name: section.name } });
-    const from = (section.startBar - 1) * barBeats;
-    const to = from + section.bars * barBeats;
-    for (const { layer, stepId, midi } of midiTracks) {
-      const part = (midi?.notes ?? [])
-        .filter((note) => note.start >= from - 1e-6 && note.start < to - 1e-6)
-        .map((note) => ({
-          pitch: note.pitch,
-          start: round(note.start - from),
-          duration: round(Math.min(note.duration, to - note.start)),
-          velocity: note.velocity,
-        }));
-      if (part.length === 0) continue;
-      if (part.length > 256) {
-        notes.push(
-          `«${layer.label}» en «${section.name}» tiene más de 256 notas: esa escena queda sin ese clip.`,
-        );
-        continue;
-      }
-      const clipId = `${sceneId}-${stepId}`;
-      steps.push({
-        id: clipId,
-        operation: 'create_empty_midi_clip',
-        args: {
-          trackId: { $ref: `${stepId}.trackId` },
-          slotIndex: { $ref: `${sceneId}.sceneIndex` },
-          lengthBars: Math.min(64, section.bars),
-          name: section.name,
-        },
-      });
-      steps.push({
-        id: `${clipId}-n`,
-        operation: 'add_notes_to_clip',
-        args: {
-          trackId: { $ref: `${stepId}.trackId` },
-          slotIndex: { $ref: `${sceneId}.sceneIndex` },
-          notes: part,
-        },
-      });
+    for (const track of midiTracks) {
+      const part = sectionPart(track, section, barBeats);
+      if (part.notes.length === 0) continue;
+      addSceneClip(sceneId, section.name, track.stepId, part, barBeats, steps);
     }
+  }
+}
+
+function addSceneClip(
+  sceneId: string,
+  name: string,
+  stepId: string,
+  part: { notes: ParsedNote[]; beats: number },
+  barBeats: number,
+  steps: PlanStepInput[],
+) {
+  const clipId = `${sceneId}-${stepId}`;
+  const target = {
+    trackId: { $ref: `${stepId}.trackId` },
+    slotIndex: { $ref: `${sceneId}.sceneIndex` },
+  };
+  const lengthBars = Math.min(LIMITS.clipLengthBars, Math.ceil(part.beats / barBeats - 1e-6));
+  steps.push({
+    id: clipId,
+    operation: 'create_empty_midi_clip',
+    args: { ...target, lengthBars, name },
+  });
+  const notes = part.notes
+    .filter((note) => note.start < part.beats - 1e-6)
+    .map((note) => ({
+      pitch: note.pitch,
+      start: round(note.start),
+      duration: round(Math.min(note.duration, part.beats - note.start)),
+      velocity: note.velocity,
+    }));
+  // One change holds a limited number of notes: long clips take several.
+  for (let at = 0; at < notes.length; at += LIMITS.notesPerChange) {
+    steps.push({
+      id: `${clipId}-n${String(at / LIMITS.notesPerChange + 1)}`,
+      operation: 'add_notes_to_clip',
+      args: { ...target, notes: notes.slice(at, at + LIMITS.notesPerChange) },
+    });
+  }
+  // A clip that is not a whole number of bars loops at its own length.
+  if (Math.abs(lengthBars * barBeats - part.beats) > 1e-6 && part.beats < lengthBars * barBeats) {
+    steps.push({
+      id: `${clipId}-loop`,
+      operation: 'set_clip_loop',
+      args: { ...target, startBeats: 0, endBeats: round(part.beats) },
+    });
   }
 }
 
@@ -576,12 +803,12 @@ function strategiesFor(
   if (doubles > 0)
     out.push(`Usa una sola representación por capa: ${String(doubles)} pista(s) menos.`);
   out.push(
-    `Deja fuera ${String(over)} capa(s): sus archivos quedan en la carpeta de la importación.`,
+    `Deja fuera ${String(over)} capa(s) con «No importar»: sus archivos quedan en la carpeta de la importación y puedes añadirlas después.`,
   );
   out.push(
-    'Importa la «Mezcla SynthMate» como una sola pista y solo las capas que vayas a editar.',
+    'Importa la «Mezcla SynthMate» como una sola pista y solo las capas que vayas a editar (la mezcla no permite separar capas e incluye las silenciadas).',
   );
-  out.push('Importa por partes: ahora unas capas y el resto en otro set.');
+  out.push('Importa por partes: ahora unas capas y el resto en otro set, desde el mismo paquete.');
   if (live.trackCount > 0)
     out.push(`El set ya tiene ${String(live.trackCount)} pista(s): un set vacío deja más sitio.`);
   return out;

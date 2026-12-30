@@ -130,8 +130,8 @@ describe('SynthMate package reader', () => {
     const inspection = await inspectPackage(inMemory(smxPackage()), 'test.smx');
     expect(inspection.project.name).toBe('Mi primer proyecto');
     expect(inspection.sections).toEqual([
-      { name: 'Vacío', startBar: 1, bars: 4 },
-      { name: 'Órbita', startBar: 5, bars: 4 },
+      { id: 's1', name: 'Vacío', startBar: 1, bars: 4 },
+      { id: 's2', name: 'Órbita', startBar: 5, bars: 4 },
     ]);
     expect(inspection.lengthBars).toBe(8);
     expect(inspection.layers.map((layer) => [layer.id, layer.engine, layer.declared])).toEqual([
@@ -194,16 +194,13 @@ describe('import planner', () => {
     const inspection = await inspectPackage(inMemory(smxPackage()), 'test.smx');
     const reps = (mode: 'sound' | 'editing' | 'hybrid') =>
       planImport(inspection, { mode }, LIVE, FOLDER).facts.layers.map((row) => row.representation);
-    expect(reps('hybrid')).toEqual(['midi', 'audio', 'audio']);
+    // Hybrid sounds from the stems; Surge XT also gets its MIDI, muted.
+    expect(reps('hybrid')).toEqual(['both', 'audio', 'audio']);
     expect(reps('sound')).toEqual(['audio', 'audio', 'audio']);
     expect(reps('editing')).toEqual(['midi', 'midi', 'audio']);
 
     const hybrid = planImport(inspection, { mode: 'hybrid' }, LIVE, FOLDER);
-    expect(hybrid.facts.layers.map((row) => row.fidelity)).toEqual([
-      'exact-after-step',
-      'exact',
-      'exact',
-    ]);
+    expect(hybrid.facts.layers.map((row) => row.fidelity)).toEqual(['exact', 'exact', 'exact']);
     expect(hybrid.facts.manualSteps[0]).toContain('Surge XT');
     const editing = planImport(inspection, { mode: 'editing' }, LIVE, FOLDER);
     expect(editing.facts.layers[1]?.fidelity).toBe('approximate');

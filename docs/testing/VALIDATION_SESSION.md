@@ -10,22 +10,25 @@ fila con ✔ / ✘ + nota. Lo que falle no se da por bueno.
 | **B** Live + set desechable, aprobaciones agrupadas | Tú apruebas; StudioMate hace y comprueba | ~20 min |
 | **C** Humano: escuchar, tocar, decidir | Tú | ~15–20 min |
 
-Se hará **una sola vez**, cuando esté lista la actualización de SynthMate (MIDI de percusión,
-arpegiador y Fantasma interpretados, metadatos musicales). Después solo habrá correcciones,
-estabilidad y configuración de tu estudio.
+Se hace **una sola vez**. SynthMate ya exporta el contrato 2.1 (M13). Después solo habrá
+correcciones, estabilidad y configuración de tu estudio.
 
-Material: Live 12.4.17 Lite, una **copia desechable** de `prueba-studiomate.als`, el DMG de
-[CURRENT_STATUS](../roadmap/CURRENT_STATUS.md), el `.smx` de prueba ya inspeccionado
-(`~/Downloads/synthmate-ableton-mi-primer-proyecto-2026-12-28.smx`), **un `.smx` nuevo** exportado
-con la versión actualizada de SynthMate, Surge XT (ya instalado), el NP-32 conectado y Claude
-Desktop o Claude Code.
+Material: Live 12.4.17 Lite, un **set nuevo desechable** por paquete (con las menos pistas
+posibles), el DMG de [CURRENT_STATUS](../roadmap/CURRENT_STATUS.md), Surge XT (ya instalado), el
+NP-32 conectado, Claude Desktop o Claude Code y estos paquetes, todos en
+`~/Documents/REPOS SRM/SynthMate/audition/interop-studiomate/` salvo el último:
+
+- `A.smx`: piano íntimo, 72 BPM 4/4, Fantasma.
+- `B.smx` (y `B-segunda-exportacion.smx`): Surge XT con arpegiador, batería, efectos tras Surge.
+- `C.smx`: 100 BPM 3/4, nueve fuentes (una en mute), audio grabado, Surge XT.
+- `~/Downloads/synthmate-ableton-mi-primer-proyecto-2026-12-28.smx`: paquete anterior a 2.1.
 
 ## A. Automático (sin Live)
 
 | # | Comprobación | Cómo | Resultado |
 | --- | --- | --- | --- |
-| A1 | Tipos, lint, formato, 260 + 14 pruebas (simulador, Live falso, seguridad, MCP, interfaz, contrato `.smx` 2.1) | `corepack pnpm run verify` | ✔ 2026-12-29 |
-| A2 | El `.smx` real se inspecciona sin errores (capas, secciones, ritmo huérfano) | Prueba `synthmate-import` + inspección en la app | ✔ simulador |
+| A1 | Tipos, lint, formato, 267 + 14 pruebas (simulador, Live falso, seguridad, MCP, interfaz, contrato `.smx` 2.1) | `corepack pnpm run verify` | ✔ 2026-12-29 |
+| A2 | A, B, C y los paquetes anteriores: inspección, plan de los tres modos e importación completa | `node scripts/eval/smx-packages.mjs <paquetes>` | ✔ 2026-12-29, simulador Lite vacío |
 | A3 | Asistente local (Ollama) elige el flujo correcto | `node scripts/eval/assistant-eval.mjs --model …` | ✔ 4b 11/11, 9b 9/11 ([detalle](../research/AI_COMPATIBILITY.md)) |
 | A4 | El bundle incluye todos los archivos del script 0.5 | Prueba del instalador | ✔ |
 
@@ -35,29 +38,33 @@ Desktop o Claude Code.
 
 | # | Paso | Esperado | Resultado |
 | --- | --- | --- | --- |
-| B0.1 | Salir de StudioMate Desktop e instalar `StudioMate_0.9.0_aarch64.dmg` (SHA-256 `8b542cd203e98b4b79f16a371107705e9cbd103af3c9d696185c498c47249d23`; compruébalo con `shasum -a 256`); antes, expulsa en Finder los 8 volúmenes «StudioMate…» antiguos | La app abre; Ajustes › Diagnóstico muestra la versión | |
+| B0.1 | Salir de StudioMate Desktop e instalar `StudioMate_0.9.0_aarch64.dmg` (SHA-256 `007e20b048d96c1ffed384e18a3b3394bd395eb6a2255b9303d8c4a166ab2b45`; compruébalo con `shasum -a 256`); antes, expulsa en Finder los 8 volúmenes «StudioMate…» antiguos | La app abre; Ajustes › Diagnóstico muestra la versión | |
 | B0.2 | Ajustes › Ableton Live › «Actualizar» a **0.5.0 con escritura** | Copia de seguridad del script anterior; pide reiniciar Live | |
 | B0.3 | Reiniciar Live (tú), abrir el set desechable y emparejar | Cabecera «Ableton · emparejado»; Diagnóstico: script 0.5.0 | |
 
 Volver atrás: Ajustes › Ableton Live › «Restaurar» y reiniciar Live.
 
-### B1. Importar desde SynthMate — 4 min
+### B1. Importar desde SynthMate — ~10 min
 
-| # | Paso | Esperado | Resultado |
+Los números son los de un set **sin pistas previas**, calculados en el simulador. Si Live te obliga
+a dejar una pista, A, B y el anterior caben igual; C pedirá omitir una capa más.
+Activa «Secciones como escenas» donde se indique.
+
+| # | Paquete y modo | Esperado | Resultado |
 | --- | --- | --- | --- |
-| B1.1 | «Importar» › arrastrar el `.smx` | Inspección: 50 BPM 4/4, 24 compases, 6 secciones, capas *base* (Surge XT), *colchon* (SynthMate), *ritmo* (no declarada); nada cambia en Live | |
-| B1.2 | Modo **Híbrida**, opciones por defecto, «Preparar plan» | Un plan; carpeta nueva en `~/Music/StudioMate/Imports/` | |
-| B1.3 | Aprobar el plan (Live parado) | Pistas con nombre y color; clips en el Arrangement desde el compás 1; audio **sin warp**; un localizador por sección | |
-| B1.4 | Repetir B1.2 sobre el mismo tramo | Bloqueado: «tramo ocupado»; nada se sobrescribe | |
-| B1.5 | **Paquete nuevo de SynthMate**: «Importar» › inspección | Ritmo **declarado** con MIDI; capas con arpegiador / Fantasma ofrecen «Tal como suena» y «Tal como se escribió»; compás y colores de SynthMate; sin avisos de tempo o compás | |
-| B1.6 | Paquete nuevo en modo **Edición musical**, MIDI «Tal como suena» → aprobar | Clips MIDI por capa (batería con kit nativo); volumen, panorama y color en las pistas MIDI; las notas coinciden con lo que suena en SynthMate | |
-| B1.7 | Mismo paquete en **Híbrida** con una capa en «Ambos» | La pista de audio queda a 0 dB y centrada (la ganancia ya está en el stem); la MIDI, silenciada y con el fader de SynthMate | |
-| B1.8 | (Si SynthMate exporta en 6/8 u otro compás) | Live en ese compás; localizadores en el inicio de cada sección; MIDI y audio alineados | |
+| B1.1 | **A, Híbrida** | 72 BPM 4/4; 5 pistas de audio con los colores de SynthMate, desde el compás 1 y sin warp; localizadores Intro@1, Tema@5, Respiro@13; ningún fader movido | |
+| B1.2 | Repetir B1.1 en el mismo set | Bloqueado: tramo ocupado o sin pistas libres; nada se sobrescribe | |
+| B1.3 | **A, Edición**, con escenas | 5 pistas MIDI, 10 clips de escena; Melodía con 36 notas (ya trae el Fantasma); Teclas a +1,3 dB; las filas avisan de que sin instrumento no suenan | |
+| B1.4 | **B, Híbrida**, con escenas | 118 BPM; 7 pistas: Base, Destellos y Melodía en audio, Pulso y Ritmo en audio + MIDI silenciado; 4 clips de escena; Entrada@1, Groove@5, Salida@13 | |
+| B1.5 | B, clips MIDI de Pulso y Ritmo | Pulso: 129 notas arpegiadas. Ritmo: notas 36, 37, 38, 42, 45, 47, sin golpes en Salida | |
+| B1.6 | **B segunda exportación**, Edición | Clips MIDI idénticos a los de B | |
+| B1.7 | **C, Híbrida** | 100 BPM y **3/4**; 8 pistas de audio, Destellos fuera (silenciada y sin sitio); A@1, B@5, Puente@13, Final@15; avisos de mezcla con mute y de limitador | |
+| B1.8 | **C, Edición**, con escenas (set nuevo) | 7 MIDI + 1 audio (Instrumento); Base a −4,7 dB, Teclas +1,3 dB; 24 clips de escena; se aplica entero, sin «demasiados cambios» | |
+| B1.9 | C: elegir además Destellos | «9 de 8»: no deja preparar el plan y propone estrategias | |
+| B1.10 | **Paquete anterior**, Híbrida | 50 BPM, 6 localizadores; Base en audio + MIDI silenciado, Colchón y Ritmo en audio; sin faders | |
 
-Nota: el contrato 2.1 (`performedMidi`, `gainDb`, `pan`, `color`, `beatUnit`, ritmo declarado) está
-implementado y probado con paquetes sintéticos
-([SYNTHMATE_CONTRACT](../integrations/SYNTHMATE_CONTRACT.md)). Si el paquete auténtico difiere de
-las hipótesis allí listadas, anótalo: es la primera corrección prevista.
+El diálogo puede mostrar algún compás más que la canción (A 14, B 17, C 19): son las colas del
+audio y de las últimas notas.
 
 ### B2. Una sesión de una vez — 3 min
 
@@ -97,9 +104,10 @@ las hipótesis allí listadas, anótalo: es la primera corrección prevista.
 
 | # | Paso | Qué decides | Resultado |
 | --- | --- | --- | --- |
-| C1 | Surge XT: arrastrar *Surge XT* a la pista *base* y «Open Patch…» con `01 … (Surge XT).fxp` de la carpeta de importación | ¿Suena parecido al stem? (los efectos de SynthMate no viajan) | |
-| C2 | Escuchar los stems importados contra la mezcla de referencia | ¿Alineados, sin desfase? | |
-| C2b | Editar el MIDI importado (paquete nuevo): mover notas, cambiar el sonido nativo; comparar «Tal como suena» con su stem | ¿Se edita con normalidad? ¿El arpegio / Fantasma suena como en SynthMate, sin duplicarse? | |
+| C1 | B: arrastrar *Surge XT* a la pista MIDI *Pulso*, «Open Patch…» › `02 Pulso (Surge XT).fxp`; activar esa pista y silenciar «Pulso · audio» | ¿Mismo ritmo y carácter? Sin Cinta ni Espacio; el parche suena una quinta arriba en ambos. No tiene que ser idéntico muestra a muestra | |
+| C2 | A, B y C en híbrido contra su `audio/mix.wav` (en `…/paquete/audio/`) | A y B deben sonar igual. C: sin Destellos y con picos algo más fuertes (el limitador de SynthMate no está) | |
+| C2b | A en Edición: asignar un piano a Melodía y Teclas; mover notas | ¿Se edita con normalidad? ¿El Fantasma suena una sola vez? | |
+| C2c | B: el kit de Live de la pista MIDI *Ritmo* (quitar mute, silenciar su audio) | ¿Bombo, caja y charles caen en su pad? (StudioMate no puede comprobarlo) | |
 | C3 | Escuchar la plantilla con el NP-32 | ¿Una nota suena una sola vez? ¿Latencia cómoda? | |
 | C4 | Asistente local con Live sonando, **modo directo encendido** y «Responder igualmente» con `qwen3.5:4b` | ¿Cortes audibles? CPU de Live | |
 | C5 | Modo compañero (360–480 px) junto a Live | ¿Legible, sin elementos de desarrollo? | |

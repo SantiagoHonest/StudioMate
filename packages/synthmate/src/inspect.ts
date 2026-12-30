@@ -12,6 +12,7 @@ import {
   soundFileSchema,
   type SmxLayerMix,
   type SmxManifest,
+  type SmxScenes,
 } from './manifest.js';
 import { flacInfo, parseMidi, wavInfo, type AudioInfo, type ParsedNote } from './media.js';
 import {
@@ -34,6 +35,15 @@ export interface SmxLayer {
   midi: LayerMidi | null;
   /** Contract 2.1: the MIDI as it sounds (arpeggiator and Fantasma applied), when exported. */
   performedMidi: LayerMidi | null;
+  /** Whether performed and written notes are musically different (null: one is missing). */
+  performedDiffers: boolean | null;
+  /**
+   * Effects SynthMate applies after Surge XT: in the stem, not in the .fxp. Empty: none sounds.
+   * Null: a Surge layer of a package that does not declare them.
+   */
+  postFx: string[] | null;
+  /** Contract 2.1: the layer's own clip per section, by section id. */
+  sectionClips: Record<string, SectionClip>;
   stem: ({ path: string } & AudioInfo) | null;
   frozen: ({ path: string; upToDate: boolean | null } & AudioInfo) | null;
   /** Surge XT: the exact state of the sound (.fxp) and the factory patch it came from. */
@@ -43,6 +53,7 @@ export interface SmxLayer {
   sound: { identity: string | null; label: string | null; stemSound: string | null };
   /** Ways of playing SynthMate applies live (arpeggiator, Fantasma): not in the written MIDI. */
   liveModes: string[];
+  /** Muted in SynthMate, or left out by another layer's solo. */
   muted: boolean;
   /** Contract 2.1: the layer's fader in Live's units (gainDb null: not given). */
   mix: { gainDb: number | null; pan: number | null; color: string | null } | null;
@@ -54,7 +65,16 @@ export interface LayerMidi {
   endBeats: number;
 }
 
+export interface SectionClip {
+  notes: ParsedNote[];
+  /** The clip's own length, which may not be a whole number of bars. */
+  beats: number;
+  /** A generative clip holds the keys, not what the arpeggiator played. */
+  generative: boolean;
+}
+
 export interface SmxSection {
+  id: string | null;
   name: string;
   startBar: number;
   bars: number;
@@ -165,6 +185,10 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
   const mixBytes = await small('mix/mix.json');
   const mix = mixBytes ? mixFileSchema.safeParse(json(mixBytes)) : null;
   const muted = mix?.success ? mix.data.muted : {};
+  const solo = mix?.success ? mix.data.solo : [];
+  const isMuted = (id: string) => muted[id] === true || (solo.length > 0 && !solo.includes(id));
+  const scenesBytes = await small('scenes/scenes.json');
+  const scenes = scenesBytes ? scenesFileSchema.safeParse(json(scenesBytes)) : null;
 
   const midiFile = async (path: string | undefined): Promise<LayerMidi | null> => {
     const bytes = await small(path);
@@ -180,6 +204,22 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
   };
   const midiMeta: MidiMeta[] = [];
   const layerMix = mix?.success ? mix.data.layers : {};
+  const sectionClipsOf = async (sourceId: string): Promise<Record<string, SectionClip>> => {
+    const out: Record<string, SectionClip> = {};
+    if (!scenes?.success) return out;
+    for (const [sectionId, cells] of Object.entries(scenes.data.sectionClips)) {
+      const cell = cells[sourceId];
+      if (!cell || cell.off) continue;
+      const midi = await midiFile(cell.midi);
+      if (!midi || midi.notes.length === 0) continue;
+      out[sectionId] = {
+        notes: midi.notes,
+        beats: cell.lengthTicks / 480,
+        generative: cell.generative,
+      };
+    }
+    return out;
+  };
 
   const layers: SmxLayer[] = [];
   for (const source of manifest.sources) {
@@ -193,6 +233,7 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
     const frozen = await audio(source.frozen);
     const surgeState =
       source.surge?.state && usable.has(source.surge.state) ? source.surge.state : null;
+    const declaredFx = sound?.success ? sound.data.postFx : undefined;
     layers.push({
       id: source.id,
       label: source.label,
@@ -200,6 +241,10 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       declared: true,
       midi,
       performedMidi,
+      performedDiffers: midi && performedMidi ? !sameNotes(midi.notes, performedMidi.notes) : null,
+      postFx:
+        declaredFx?.map((effect) => effect.type) ?? (source.engine === 'surge-xt' ? null : []),
+      sectionClips: await sectionClipsOf(source.id),
       stem: await audio(source.stem),
       frozen: frozen
         ? { ...frozen, upToDate: sound?.success ? (sound.data.frozen?.upToDate ?? null) : null }
@@ -212,7 +257,7 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
         stemSound: source.stemSound ?? null,
       },
       liveModes: liveModes[source.id] ?? [],
-      muted: muted[source.id] === true,
+      muted: isMuted(source.id),
       mix: mixOf(layerMix[source.id]),
     });
   }
@@ -229,13 +274,16 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
       declared: false,
       midi: null,
       performedMidi: null,
+      performedDiffers: null,
+      postFx: [],
+      sectionClips: {},
       stem: await audio(path),
       frozen: null,
       surge: null,
       sfz: null,
       sound: { identity: null, label: null, stemSound: null },
       liveModes: [],
-      muted: muted[id] === true,
+      muted: isMuted(id),
       mix: mixOf(layerMix[id]),
     });
   }
@@ -245,8 +293,7 @@ export async function inspectPackage(file: RandomAccess, fileName: string): Prom
   // Live counts quarter notes: a 6/8 bar is 3 of them, a 7/8 bar 3.5.
   const quartersPerBar = (beatsPerBar * 4) / denominator;
   warnings.push(...meterWarnings(midiMeta, manifest.tempo.bpm, beatsPerBar, denominator));
-  const scenesBytes = await small('scenes/scenes.json');
-  const sections = scenesBytes ? sectionsOf(json(scenesBytes), quartersPerBar) : [];
+  const sections = scenes?.success ? sectionsOf(scenes.data, quartersPerBar) : [];
   const barOf = (beats: number) => Math.ceil(beats / quartersPerBar - 1e-6);
   const lastBeat = (layer: SmxLayer) =>
     Math.max(layer.midi?.endBeats ?? 0, layer.performedMidi?.endBeats ?? 0);
@@ -330,10 +377,7 @@ function checkFiles(
 }
 
 /** Sections in bars, from the Línea's regions (ticks) and each section's length in bars. */
-function sectionsOf(data: unknown, quartersPerBar: number): SmxSection[] {
-  const parsed = scenesFileSchema.safeParse(data);
-  if (!parsed.success) return [];
-  const { sections, regions } = parsed.data;
+function sectionsOf({ sections, regions }: SmxScenes, quartersPerBar: number): SmxSection[] {
   const bars = new Map(sections.map((s) => [s.id, s.bars * (s.repeats || 1)]));
   // Ticks per bar from a region whose section length is known; else 480 ticks per quarter note.
   const sample = regions.find((r) => (bars.get(r.sectionId ?? '') ?? 0) > 0 && r.length > 0);
@@ -342,6 +386,7 @@ function sectionsOf(data: unknown, quartersPerBar: number): SmxSection[] {
     : 480 * quartersPerBar;
   return regions
     .map((region) => ({
+      id: region.sectionId ?? null,
       name: region.name,
       startBar: Math.round(region.start / ticksPerBar) + 1,
       bars: Math.max(1, Math.round(region.length / ticksPerBar)),
@@ -370,6 +415,23 @@ interface MidiMeta {
   path: string;
   tempo: number | null;
   timeSignature: { numerator: number; denominator: number } | null;
+}
+
+/** Same pitches and timing: only then is the performed MIDI just the written one. */
+function sameNotes(written: ParsedNote[], performed: ParsedNote[]): boolean {
+  return (
+    written.length === performed.length &&
+    written.every((note, i) => {
+      const other = performed[i];
+      return (
+        other !== undefined &&
+        note.pitch === other.pitch &&
+        note.velocity === other.velocity &&
+        Math.abs(note.start - other.start) <= 0.02 &&
+        Math.abs(note.duration - other.duration) <= 0.05
+      );
+    })
+  );
 }
 
 /** A layer's fader; JSON has no −∞, so a silent fader comes as gainDb null (Live's floor, −70 dB). */

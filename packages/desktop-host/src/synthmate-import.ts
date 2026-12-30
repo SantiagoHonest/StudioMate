@@ -135,7 +135,7 @@ export function folderLayout(inspection: SmxInspection): Record<string, string> 
 export function summaryOf(inspection: SmxInspection) {
   return {
     ...inspection,
-    layers: inspection.layers.map((layer) => ({
+    layers: inspection.layers.map(({ sectionClips: _notes, ...layer }) => ({
       ...layer,
       midi: midiSummary(layer.midi),
       performedMidi: midiSummary(layer.performedMidi),

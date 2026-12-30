@@ -936,7 +936,12 @@ export class StudioSession {
             { ...input, requestId },
             undefined,
             // Covered by this approval: "block" rules and the write lock still stop it.
-            { origin: 'app', preApproved: true },
+            {
+              origin: 'app',
+              preApproved: true,
+              // Only StudioMate's importer writes these facts.
+              approvedImport: plan.facts?.kind === 'synthmate-import',
+            },
           );
           this.history.add({
             origin: 'manual',
